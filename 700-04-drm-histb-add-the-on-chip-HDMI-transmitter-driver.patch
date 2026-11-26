@@ -1,4 +1,4 @@
-From b0a3b212106317713a45dd4f1baa124e5f5319ee Mon Sep 17 00:00:00 2001
+From a6dee5ff93e78c2a77e637a16d8f63065bbe2d85 Mon Sep 17 00:00:00 2001
 From: David Yang <mmyangfl@gmail.com>
 Date: Tue, 27 Oct 2026 20:06:09 +0800
 Subject: [PATCH 4/5] drm/histb: add the on-chip HDMI transmitter driver
@@ -18,8 +18,8 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
 ---
  drivers/gpu/drm/histb/Kconfig      |   13 +
  drivers/gpu/drm/histb/Makefile     |    1 +
- drivers/gpu/drm/histb/histb-hdmi.c | 1545 ++++++++++++++++++++++++++++
- 3 files changed, 1559 insertions(+)
+ drivers/gpu/drm/histb/histb-hdmi.c | 1566 ++++++++++++++++++++++++++++
+ 3 files changed, 1580 insertions(+)
  create mode 100644 drivers/gpu/drm/histb/histb-hdmi.c
 
 --- a/drivers/gpu/drm/histb/Kconfig
@@ -50,7 +50,7 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
 +obj-$(CONFIG_DRM_HISTB_HDMI) += histb-hdmi.o
 --- /dev/null
 +++ b/drivers/gpu/drm/histb/histb-hdmi.c
-@@ -0,0 +1,1559 @@
+@@ -0,0 +1,1566 @@
 +// SPDX-License-Identifier: GPL-2.0-or-later
 +/*
 + * HiSilicon Hi3798MV200 HDMI transmitter
@@ -58,8 +58,8 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
 + * The on-chip HDMI 2.0 transmitter of the Hi3798MV200 family: it takes the
 + * pixel stream of a VDP HD channel and turns it into a TMDS link. It is a
 + * drm_bridge, the node the VDP's of_graph port@0 points at; the connector
-+ * belongs to the bridge connector the VDP master builds over the chain, so
-+ * this driver creates none of its own.
++ * belongs to the bridge connector the VDP master builds over the chain, so this
++ * driver creates none of its own.
 + *
 + * The transmitter is two register windows -- the digital blocks and the PHY --
 + * plus two divider fields and the resets inside the SoC clock generator, which
@@ -94,9 +94,9 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
 +
 +/*
 + * Digital window. Offsets and bit layouts are the ones in the SDK's register
-+ * file for this part; the reset value of TX_PWD_RST_CTRL, where only the
-+ * HDCP 2.2 MCU request bit is set, was read back from a board running the
-+ * vendor's own system.
++ * file for this part; the reset value of TX_PWD_RST_CTRL, where only the HDCP
++ * 2.2 MCU request bit is set, was read back from a board running the vendor's
++ * own system.
 + */
 +#define TX_PWD_RST_CTRL		0x0010
 +#define  TX_PWD_SRST		BIT(0)
@@ -115,14 +115,14 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
 +
 +#define VIDEO_DMUX_CTRL		0x09a8
 +/*
-+ * Video path (TX + 0x800), per the vendor's register header.
-+ * The two halves of this block decide the question the panel cannot answer for
-+ * us on this board: VIDEO_PATH_CTRL bit 0 blanks the outgoing video (so a set
-+ * bit means black even with a live source), and the FORMAT DETECTOR measures the
-+ * timing that actually arrives from the VDP -- hsync_active_cnt [12:0] and
-+ * hsync_total_cnt [25:13] at +0x8c0, the vertical pair at +0x8c4, flags
-+ * interlaced[0]/hsync[1]/vsync[2] at +0x8bc.  FDET_STATUS is latched: the
-+ * vendor re-arms it by clearing bit 3 of +0x8b8 and raising it again.
++ * Video path (TX + 0x800), per the vendor's register header. The two halves of
++ * this block decide the question the panel cannot answer for us on this board:
++ * VIDEO_PATH_CTRL bit 0 blanks the outgoing video (so a set bit means black
++ * even with a live source), and the FORMAT DETECTOR measures the timing that
++ * actually arrives from the VDP -- hsync_active_cnt [12:0] and hsync_total_cnt
++ * [25:13] at +0x8c0, the vertical pair at +0x8c4, flags
++ * interlaced[0]/hsync[1]/vsync[2] at +0x8bc. FDET_STATUS is latched: the vendor
++ * re-arms it by clearing bit 3 of +0x8b8 and raising it again.
 + */
 +#define TIMING_GEN_CTRL		0x0800
 +#define   TG_GEN_EN			BIT(0)
@@ -250,9 +250,9 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
 + * The rows are the vendor's, unchanged: the same fields for the same pixel
 + * clock bands. The 200001 kHz row is the one a board was found using at
 + * 3840x2160@30 -- ssc_clk_div 9, tmds_clk_div 0, interpolation 0, and both
-+ * AFIFO pattern fields holding the 1:10 value below -- and 30- and 36-bit
-+ * modes have their own vendor rows that nothing here can ask for yet, since no
-+ * part of this driver programs bpc.
++ * AFIFO pattern fields holding the 1:10 value below -- and 30- and 36-bit modes
++ * have their own vendor rows that nothing here can ask for yet, since no part
++ * of this driver programs bpc.
 + */
 +struct histb_hdmi_phy_cfg {
 +	unsigned int min_khz;
@@ -274,7 +274,7 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
 +
 +/*
 + * One row per pixel-clock band, at 24-bit colour, which is the only depth this
-+ * pipeline is driven at.  ssc_div is the bypass divider minus one (CRG67's
++ * pipeline is driven at. ssc_div is the bypass divider minus one (CRG67's
 + * field), tmds_div the TMDS Nx divider minus one (CRG68's field), divsel the
 + * interpolation code (0 = 1X), and clk_l/clk_h the lane patterns of the clock
 + * ratio.
@@ -283,9 +283,9 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
 + * was measured to need: the system driving the attached capture card holds
 + * CRG68 = 0x00000001 and PHY_TOP_PD divsel = 1X at the board's 74.25 MHz pixel
 + * clock (CRG54 = 0x400d0019 in both), while the CV200's table -- which this one
-+ * was copied from -- interpolates 2X/4X/8X in that range.  Handing this PHY the
++ * was copied from -- interpolates 2X/4X/8X in that range. Handing this PHY the
 + * CV200 values left the sink decoding only some of the frames, so the
-+ * interpolated rows are this part's absence, not a smaller band.  The HDMI 2.0
++ * interpolated rows are this part's absence, not a smaller band. The HDMI 2.0
 + * row is the CV200's and has not been read back here.
 + */
 +static const struct histb_hdmi_phy_cfg histb_hdmi_phy_cfgs[] = {
@@ -301,13 +301,12 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
 + * address plus a segment pointer plus an offset, and the hardware emits the
 + * pointer write and the repeated start itself. That is exactly the shape of an
 + * EDID read, so the adapter below answers the two message forms drm_do_get_edid
-+ * uses -- a one or two byte pointer write followed by a block read -- plus plain
-+ * writes, and nothing else.
++ * uses -- a one or two byte pointer write followed by a block read -- plus
++ * plain writes, and nothing else.
 + *
-+ * Timeouts and the order of the status clears follow the vendor driver.
-+ * Its DDC speed counter in the always-on
-+ * block is left alone: the vendor never writes it either, and nothing here
-+ * documents what unit it counts in.
++ * Timeouts and the order of the status clears follow the vendor driver. Its DDC
++ * speed counter in the always-on block is left alone: the vendor never writes
++ * it either, and nothing here documents what unit it counts in.
 + */
 +#define PWD_FIFO_RDATA		0x0038
 +#define  PWD_FIFO_DATA_OUT	GENMASK(7, 0)
@@ -346,9 +345,9 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
 +#define  DDC_SDA_HIGH		BIT(1)
 +
 +/*
-+ * Hot plug lives in the always-on block too.  The reported state is inverted
-+ * when the polarity bit says so; the override bit is left at its reset value
-+ * of 0, so the pin and not a software value decides what bit 0 reports.
++ * Hot plug lives in the always-on block too. The reported state is inverted
++ * when the polarity bit says so; the override bit is left at its reset value of
++ * 0, so the pin and not a software value decides what bit 0 reports.
 + */
 +#define AON_HOTPLUG_ST_CFG	0x4020
 +#define  HPD_OVERRIDE_EN	BIT(1)
@@ -450,7 +449,9 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
 +	if (ret)
 +		return ret;
 +
-+	/* The vendor waits after the clock generator before touching the PHY. */
++	/*
++	 * The vendor waits after the clock generator before touching the PHY.
++	 */
 +	usleep_range(1000, 1200);
 +
 +	/*
@@ -499,7 +500,7 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
 +/*
 + * A mode survives only if both halves of the clock chain accept it: the PHY has
 + * a divider set for its band, and the display FPLL can synthesise the pixel
-+ * clock itself.  The FPLL solver only tolerates 0.03 %, which is what rejects a
++ * clock itself. The FPLL solver only tolerates 0.03 %, which is what rejects a
 + * mode like 1024x768@60 reduced blanking (65.12256 MHz has no configuration)
 + * here instead of at commit time.
 + */
@@ -522,14 +523,14 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
 +}
 +
 +/*
-+ * Colour format.  The transmitter's own converter is what makes YCbCr444 out
-+ * of the RGB the display interface hands over; the mode byte selects the
++ * Colour format. The transmitter's own converter is what makes YCbCr444 out of
++ * the RGB the display interface hands over; the mode byte selects the
 + * direction, colourimetry and quantization range (bit 7 RGB in, bit 6 full
 + * range in, bits [5:4] colourimetry in, bit 3 RGB out, bit 2 full range out,
-+ * bits [1:0] colourimetry out, at [11:4] in the register).  RGB is declared
-+ * with the converter off.  The YCbCr output is limited range: asking the
-+ * converter for full range stops the packer on this part, so the mode leaves
-+ * bit 2 clear and the infoframe says limited.
++ * bits [1:0] colourimetry out, at [11:4] in the register). RGB is declared with
++ * the converter off. The YCbCr output is limited range: asking the converter
++ * for full range stops the packer on this part, so the mode leaves bit 2 clear
++ * and the infoframe says limited.
 + */
 +static void histb_hdmi_color_csc(struct histb_hdmi *hdmi, bool yuv444, u32 khz)
 +{
@@ -591,9 +592,10 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
 +
 +	/*
 +	 * The ratio bit that could halve the TMDS clock against the pixel clock
-+	 * is pinned to 1:1 by the pixel clock's .prepare, since the VDP register
-+	 * file cannot be reached otherwise, so the mode clock is also the TMDS
-+	 * clock here -- which is what the audio ACR needs in order to pick N.
++	 * is pinned to 1:1 by the pixel clock's .prepare, since the VDP
++	 * register file cannot be reached otherwise, so the mode clock is also
++	 * the TMDS clock here -- which is what the audio ACR needs in order to
++	 * pick N.
 +	 */
 +	hdmi->audio_tmds_khz = mode->clock;
 +
@@ -615,8 +617,8 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
 +		goto err_tmds;
 +	}
 +
-+	/* The controller's own block resets are released here, not in the
-+	 * clock generator: everything but HDCP comes out of reset at once.
++	/* The controller's own block resets are released here, not in the clock
++	 * generator: everything but HDCP comes out of reset at once.
 +	 */
 +	histb_hdmi_write(hdmi, TX_PWD_RST_CTRL, TX_PWD_HELD);
 +
@@ -637,19 +639,19 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
 +	histb_hdmi_color_csc(hdmi, yuv444, mode->clock);
 +
 +	/*
-+	 * Video path: 8-bit components straight into the encoder, dither and the
-+	 * transmitter's own conversion off, one data reset, then the packer's
-+	 * clock detection.  Without that last bit the packer emits nothing and a
-+	 * sink sees a clock with no data on it.
++	 * Video path: 8-bit components straight into the encoder, dither and
++	 * the transmitter's own conversion off, one data reset, then the
++	 * packer's clock detection. Without that last bit the packer emits
++	 * nothing and a sink sees a clock with no data on it.
 +	 */
 +	histb_hdmi_write(hdmi, VIDEO_DITHER_CTRL, DITHER_MODE_8BIT);
 +	histb_hdmi_write(hdmi, VIDEO_DWSM_CTRL, DWSM_VERT_BYPASS);
 +	/*
 +	 * The data aligner stays in its reset shape at or below 100 MHz -- that
-+	 * is the only shape a working 74.25 MHz has ever been seen with.  Above
++	 * is the only shape a working 74.25 MHz has ever been seen with. Above
 +	 * it the transmitter emits no TMDS clock at all: 1920x1080@60 (148.5
 +	 * MHz) then holds a locked PLL and a valid format detection while the
-+	 * sink sees nothing.  Arming the pair the vendor's
++	 * sink sees nothing. Arming the pair the vendor's
 +	 * CtrlVideoColorYCbCr420Set() writes -- demux_420_en together with
 +	 * pxl_div_en, which its own displaying system holds at 3840x2160@30 --
 +	 * is what makes the clock come out at 148.5 MHz.
@@ -732,13 +734,14 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
 +{
 +	/*
 +	 * The connector is the bridge connector the VDP master builds over the
-+	 * chain, and it reads EDID through this bridge's ddc adapter.  HPD is
-+	 * polled, not interrupt-driven: the datasheet names a line for this block
-+	 * (GIC SPI 147, "HDMITX_AON"), but the vendor hdmi_2_0 driver never
-+	 * requests it -- HAL_HDMI_IrqEnableSet() is an empty stub there and HPD
-+	 * runs as a 10 ms polling machine that only touches TX_AON_INTR_STATE/MASK.
-+	 * With no measurement showing the line carry anything, it stays out of the
-+	 * binding, because an interrupt number published in DT cannot be taken back.
++	 * chain, and it reads EDID through this bridge's ddc adapter. HPD is
++	 * polled, not interrupt-driven: the datasheet names a line for this
++	 * block (GIC SPI 147, "HDMITX_AON"), but the vendor hdmi_2_0 driver
++	 * never requests it -- HAL_HDMI_IrqEnableSet() is an empty stub there
++	 * and HPD runs as a 10 ms polling machine that only touches
++	 * TX_AON_INTR_STATE/MASK. With no measurement showing the line carry
++	 * anything, it stays out of the binding, because an interrupt number
++	 * published in DT cannot be taken back.
 +	 */
 +	if (!(flags & DRM_BRIDGE_ATTACH_NO_CONNECTOR))
 +		return -EINVAL;
@@ -818,7 +821,9 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
 +	return i;
 +}
 +
-+/* One addressed transfer: the pointer the master has to emit, then the payload. */
++/*
++ * One addressed transfer: the pointer the master has to emit, then the payload.
++ */
 +static int histb_hdmi_ddc_msg(struct histb_hdmi *hdmi, u8 addr, u8 seg, u8 offset,
 +			      u8 cmd, u8 *buf, int len, bool read)
 +{
@@ -829,7 +834,9 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
 +	writel(FIELD_PREP(PWD_SLAVE_ADDR, addr) |
 +	       FIELD_PREP(PWD_SLAVE_OFFSET, offset) |
 +	       FIELD_PREP(PWD_SLAVE_SEG, seg), hdmi->regs + PWD_SLAVE_CFG);
-+	/* Read-modify-written because the low bits are the fill count itself. */
++	/*
++	 * Read-modify-written because the low bits are the fill count itself.
++	 */
 +	val = readl(hdmi->regs + PWD_DATA_CNT);
 +	writel((val & ~PWD_DATA_OUT_CNT) | FIELD_PREP(PWD_DATA_OUT_CNT, len),
 +	       hdmi->regs + PWD_DATA_CNT);
@@ -881,9 +888,9 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
 +	/*
 +	 * A pointer write followed by a read is one transaction here, not two:
 +	 * the offset and the segment the master has to emit are fields of the
-+	 * same configuration register. That covers the shapes drm_do_probe_ddc_edid
-+	 * sends -- write 0x30 then the segment byte for EDID blocks past the
-+	 * second, write the start offset, then read.
++	 * same configuration register. That covers the shapes
++	 * drm_do_probe_ddc_edid sends -- write 0x30 then the segment byte for
++	 * EDID blocks past the second, write the start offset, then read.
 +	 */
 +	if (num == 3 && msgs[0].addr == DDC_SEGMENT_ADDR &&
 +	    !(msgs[0].flags & I2C_M_RD) && msgs[0].len == 1) {
@@ -985,9 +992,9 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
 +}
 +
 +/*
-+ * Info packets.  The packer takes the three header bytes plus four seven-byte
++ * Info packets. The packer takes the three header bytes plus four seven-byte
 + * subpackets, laid out as alternating four- and three-byte words; the config
-+ * word enables transmission.  Without an AVI infoframe a sink has to guess how
++ * word enables transmission. Without an AVI infoframe a sink has to guess how
 + * to read the lanes, and the answer it picks is not the one this pipeline
 + * sends.
 + */
@@ -1035,9 +1042,9 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
 +}
 +
 +/*
-+ * The transmitter has no HDMI vendor-specific packet slot this driver knows
-+ * how to fill; the callbacks exist because the bridge connector requires them,
-+ * and accept silently.
++ * The transmitter has no HDMI vendor-specific packet slot this driver knows how
++ * to fill; the callbacks exist because the bridge connector requires them, and
++ * accept silently.
 + */
 +static int histb_hdmi_write_hdmi_infoframe(struct drm_bridge *bridge,
 +					   const u8 *buffer, size_t length)
@@ -1095,7 +1102,7 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
 + * AIAO block, and the transmitter only has to open its input, describe the
 + * stream in the channel status bytes, and give the ACR generator the N value
 + * for this sample rate and TMDS clock -- CTS itself comes from the hardware
-+ * (acr_cts_hw_sw_sel stays clear).  The order below, including the pulse on the
++ * (acr_cts_hw_sw_sel stays clear). The order below, including the pulse on the
 + * afifo/acr/aud reset requests, is the one the vendor path uses, because those
 + * fields are clocked by what that pulse restarts.
 + *
@@ -1168,7 +1175,7 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
 +};
 +
 +/*
-+ * N, and the CTS the hardware is expected to reach, per rate and TMDS clock.  A
++ * N, and the CTS the hardware is expected to reach, per rate and TMDS clock. A
 + * row with tmds 0 is the fallback the vendor uses for modes it did not list.
 + */
 +struct histb_hdmi_audio_acr {
@@ -1480,8 +1487,8 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
 +
 +	/*
 +	 * The codec device must not carry our of_node: ASoC reaches it from the
-+	 * sound card's phandle through soc_component_to_node(), which falls back
-+	 * to the parent device's node, and setting it here made our own
++	 * sound card's phandle through soc_component_to_node(), which falls
++	 * back to the parent device's node, and setting it here made our own
 +	 * of_match_table bind the codec (-EINVAL "invalid resource (null)"
 +	 * measured on the board).
 +	 */
@@ -1538,7 +1545,7 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
 +	/*
 +	 * The bridge must come from devm_drm_bridge_alloc(): that is where its
 +	 * refcount, list head and container pointer are set up, and
-+	 * drm_bridge_add() faults without them.  The macro takes the enclosing
++	 * drm_bridge_add() faults without them. The macro takes the enclosing
 +	 * struct, so the bridge stays embedded here.
 +	 */
 +	hdmi = devm_drm_bridge_alloc(&pdev->dev, struct histb_hdmi, bridge,
@@ -1580,8 +1587,8 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
 +	 * Membership of the VDP's aggregate is what makes the master bind at
 +	 * all -- it reads its own of-graph endpoint to build the match list --
 +	 * and it is what takes the DRM device down before this driver's clocks,
-+	 * regmap and MMIO are released.  Bind has nothing left to do: the
-+	 * bridge is on the global list by then.
++	 * regmap and MMIO are released. Bind has nothing left to do: the bridge
++	 * is on the global list by then.
 +	 */
 +	return component_add(&pdev->dev, &histb_hdmi_component_ops);
 +}

@@ -1,4 +1,4 @@
-From d15e8852f05cfda5ba17225da4f4434636562446 Mon Sep 17 00:00:00 2001
+From 0927a7103a1ce0a0df246e6a8f5f9d6adc007971 Mon Sep 17 00:00:00 2001
 From: David Yang <mmyangfl@gmail.com>
 Date: Thu, 22 Oct 2026 15:00:14 +0800
 Subject: [PATCH 5/7] ASoC: histb: add the TianLai internal audio DAC
@@ -23,8 +23,8 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
 ---
  sound/soc/hisilicon/Kconfig      |  19 ++-
  sound/soc/hisilicon/Makefile     |   1 +
- sound/soc/hisilicon/histb-adac.c | 249 +++++++++++++++++++++++++++++++
- 3 files changed, 266 insertions(+), 3 deletions(-)
+ sound/soc/hisilicon/histb-adac.c | 247 +++++++++++++++++++++++++++++++
+ 3 files changed, 264 insertions(+), 3 deletions(-)
  create mode 100644 sound/soc/hisilicon/histb-adac.c
 
 --- a/sound/soc/hisilicon/Kconfig
@@ -64,7 +64,7 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
 +obj-$(CONFIG_SND_SOC_HISTB_ADAC) += histb-adac.o
 --- /dev/null
 +++ b/sound/soc/hisilicon/histb-adac.c
-@@ -0,0 +1,248 @@
+@@ -0,0 +1,247 @@
 +// SPDX-License-Identifier: GPL-2.0-or-later
 +/*
 + * HiSTB TianLai internal audio DAC (ADAC).
@@ -159,8 +159,7 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
 + * guess at): soft-mute first so nothing reaches the pins while the analog
 + * stage comes up, popfree (the click-suppression ramp) around the reference and
 + * driver power-on, then release both mutes.
-+ */
-+/*
++ *
 + * Soft-unmute is an RMW over just the four mute bits: sample_sel lives in the
 + * same register, so writing the whole register here would undo whatever rate
 + * .hw_params picked.

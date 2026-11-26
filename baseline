@@ -3,5 +3,5 @@
 # commit to extract a working tree from:
 #
 #     git -C <kernel source repository> archive <BASE_SHA> | tar -x -C <tree>
-KERNEL_VERSION := 7.4-rc4
-BASE_SHA := a4d7daea71be591034445c17d4d81132a1785a12
+KERNEL_VERSION := 7.4-rc5
+BASE_SHA := fe6ff8d5d675c01793b9f051d16055dd4aa75244

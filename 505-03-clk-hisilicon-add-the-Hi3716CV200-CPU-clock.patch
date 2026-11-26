@@ -1,4 +1,4 @@
-From 22be23329370975571820ccf6adb6493b042035c Mon Sep 17 00:00:00 2001
+From 2927fae8be87037741d98eb27c6049bc041a9430 Mon Sep 17 00:00:00 2001
 From: David Yang <mmyangfl@gmail.com>
 Date: Mon, 23 Nov 2026 07:06:00 +0800
 Subject: [PATCH 3/3] clk: hisilicon: add the Hi3716CV200 CPU clock
@@ -20,30 +20,46 @@ boot chain left above it, and the board shows exactly those two across a
 gear change. An unknown selector reports the slowest documented gear,
 because a 0 rate is what every user of the clock would then read.
 
+The adopted-selector field only follows the strobe some time after it is
+written. set_rate waits for it before returning: the OPP core cuts the
+voltage the moment the clock call comes back on a downscale, and a
+voltage that is legal at the next gear is not legal for one the cores
+are still running. The CRG96 delay word is written after the adoption
+for the same reason, so it lands while the cores run the gear it goes
+with.
+
 Signed-off-by: David Yang <mmyangfl@gmail.com>
 ---
- drivers/clk/hisilicon/crg-hi3716cv200.c | 226 ++++++++++++++++++++++++
- 1 file changed, 226 insertions(+)
+ drivers/clk/hisilicon/crg-hi3716cv200.c | 247 ++++++++++++++++++++++++
+ 1 file changed, 247 insertions(+)
 
 --- a/drivers/clk/hisilicon/crg-hi3716cv200.c
 +++ b/drivers/clk/hisilicon/crg-hi3716cv200.c
-@@ -718,6 +718,228 @@ static int hi3716cv200_clk_register_hd(s
+@@ -8,6 +8,7 @@
+ #include <dt-bindings/clock/hisilicon,hi3716cv200-crg.h>
+ #include <linux/bitfield.h>
+ #include <linux/clk-provider.h>
++#include <linux/delay.h>
+ #include <linux/device.h>
+ #include <linux/err.h>
+ #include <linux/io.h>
+@@ -730,6 +731,248 @@ static int hi3716cv200_clk_register_hd(s
  }
  
  /*
-+ * The cluster clock.  PERI_CRG18 picks which of the fixed dividers fed by the
-+ * CPU PLL drives the Cortex-A9s.  Both bypass bits have to be set for the
-+ * software strobe to be adopted, so they are written before every switch
-+ * rather than trusted from the boot chain, and the divider field is left where
-+ * the boot put it: behind its bypass nothing reads it.
++ * The cluster clock. PERI_CRG18 picks which of the fixed dividers fed by the
++ * CPU PLL drives the Cortex-A9s. Both bypass bits have to be set for the
++ * software strobe to be adopted, so they are written before every switch rather
++ * than trusted from the boot chain, and the divider field is left where the
++ * boot put it: behind its bypass nothing reads it.
 + *
 + * CRG85 reports which selector the hardware actually adopted, and that is what
 + * recalc reads: the board was handed over by the boot chain with CRG18 asking
 + * for 1.2GHz while CRG85 said 600MHz, so the request register is not a
-+ * description of the running clock.  That the adopted selector tracks the
-+ * cores, and not just the register, is what the gear table below is built on:
-+ * the same compute-bound load takes 2.47s at the 400MHz selector and 0.83s at
-+ * the 1.2GHz one.
++ * description of the running clock. That the adopted selector tracks the cores,
++ * and not just the register, is what the gear table below is built on: the same
++ * compute-bound load takes 2.47s at the 400MHz selector and 0.83s at the 1.2GHz
++ * one.
 + */
 +#define CRG_CPU			0x48
 +#define  CRG_CPU_FREQ_SEL	GENMASK(2, 0)
@@ -55,11 +71,14 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
 +#define  CRG_CPU_SW_OK		BIT(0)
 +#define  CRG_CPU_MUX		GENMASK(3, 1)
 +
++/* How long set_rate waits for CRG85 to take up the requested selector. */
++#define CRG_CPU_ADOPT_US	100000
++
 +/*
-+ * CRG96 holds the memory interface delay words.  Only two words are ever
-+ * seen on this board: the vendor writes the one below up to 800MHz and
-+ * restores what the boot chain left above it.  No source decodes the fields,
-+ * so both words travel whole.
++ * CRG96 holds the memory interface delay words. Only two words are ever seen on
++ * this board: the vendor writes the one below up to 800MHz and restores what
++ * the boot chain left above it. No source decodes the fields, so both words
++ * travel whole.
 + */
 +#define CRG_MEM_DELAY		0x180
 +#define  CRG_MEM_DELAY_LOW	0x009aaaaf
@@ -71,9 +90,9 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
 +};
 +
 +/*
-+ * The selector encodings are the vendor's (msp/drv/pm/clock_mpu.c).  Selector 2
-+ * has no documented encoding, and the 1.5GHz and 24MHz rows are left out
-+ * because this part is rated from 400MHz to 1.2GHz.
++ * The selector encodings come from the vendor clock driver. Selector 2 has no
++ * documented encoding, and the 1.5GHz and 24MHz rows are left out because this
++ * part is rated from 400MHz to 1.2GHz.
 + */
 +static const struct hi3716cv200_cpu_rate hi3716cv200_cpu_rates[] = {
 +	{ 6,   400000000, },
@@ -111,9 +130,9 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
 +
 +	/*
 +	 * The boot chain can hand over a switch it never finished, which is how
-+	 * this board arrived with the request register at 1.2GHz and the adopted
-+	 * mux at 600MHz.  Say so once; the rate reported below is the adopted
-+	 * one either way.
++	 * this board arrived with the request register at 1.2GHz and the
++	 * adopted mux at 600MHz. Say so once; the rate reported below is the
++	 * adopted one either way.
 +	 */
 +	if (mux != (int)sel)
 +		pr_warn_once("hi3716cv200: CPU clock runs on selector %d while %u is requested\n",
@@ -168,6 +187,7 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
 +{
 +	struct hi3716cv200_clk_cpu *clk = to_hi3716cv200_clk_cpu(hw);
 +	unsigned long best = ~0UL, diff, chosen = 0;
++	int ret;
 +	u32 val, sel = 0;
 +	unsigned int i;
 +
@@ -187,9 +207,6 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
 +		}
 +	}
 +
-+	writel_relaxed(chosen <= CRG_MEM_DELAY_LOW_MAX ? CRG_MEM_DELAY_LOW :
-+		       clk->delay_high, clk->delay_reg);
-+
 +	val = readl_relaxed(clk->reg) | CRG_CPU_DIV_CFG_BYPASS |
 +	      CRG_CPU_BEGIN_CFG_BYPASS;
 +	writel_relaxed(val & ~CRG_CPU_SW_BEGIN_CFG, clk->reg);
@@ -200,15 +217,34 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
 +	writel_relaxed(val | CRG_CPU_SW_BEGIN_CFG, clk->reg);
 +
 +	/*
-+	 * Say what the hardware adopted, but keep the requested rate as the
-+	 * clock's rate: the request register does change either way, and a
-+	 * failed switch is this board's boot-chain state rather than something
-+	 * a caller can act on.
++	 * The adopted-selector field only follows the strobe some time after it
++	 * is written, and on a downscale the OPP core cuts the voltage the
++	 * moment this callback returns -- a voltage that is only legal for the
++	 * clock the cores are actually running, not for the one they are still
++	 * on. Wait the adoption out here so no caller scales the voltage
++	 * against a clock the block has not switched to yet.
 +	 */
-+	if (!(readl_relaxed(clk->status_reg) & CRG_CPU_SW_OK) ||
-+	    hi3716cv200_cpu_mux(clk) != (int)sel)
++	ret = readl_poll_timeout_atomic(clk->status_reg, val,
++					FIELD_GET(CRG_CPU_MUX, val) == sel,
++					50, CRG_CPU_ADOPT_US);
++
++	/*
++	 * Say what the hardware adopted, but keep the requested rate as the
++	 * clock's rate and return 0 either way: the request register does
++	 * change even on a failed switch, and a stuck switch is this board's
++	 * boot-chain state rather than something a caller can act on.
++	 */
++	if (ret)
 +		pr_warn_ratelimited("hi3716cv200: CPU clock switch to %lu Hz not adopted\n",
 +				    chosen);
++
++	/*
++	 * The delay word lands after the adoption, so it is written while the
++	 * cores run the gear it goes with instead of ahead of a switch it might
++	 * never see.
++	 */
++	writel_relaxed(chosen <= CRG_MEM_DELAY_LOW_MAX ? CRG_MEM_DELAY_LOW :
++		       clk->delay_high, clk->delay_reg);
 +
 +	return 0;
 +}
@@ -220,7 +256,7 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
 +};
 +
 +static int hi3716cv200_clk_register_cpu(struct device *dev, void __iomem *base,
-+				       struct hisi_clock_data *data)
++					struct hisi_clock_data *data)
 +{
 +	struct hi3716cv200_clk_cpu *clk;
 +	struct clk_init_data init = {};
@@ -255,8 +291,8 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
 +/*
   * CRG70's audio clock divider feeds the AIAO block's incoming clock. It is
   * programmed once per power-up: loaden low, skipcfg = 0x10, loaden high to
-  * latch. The shared aiao_v1_1 HAL does exactly this on this chip too, and
-@@ -770,6 +992,10 @@ static struct hisi_clock_data *hi3716cv2
+  * latch. The vendor's shared audio HAL does exactly this on this chip too, and
+@@ -781,6 +1024,10 @@ static struct hisi_clock_data *hi3716cv2
  	if (ret)
  		return ERR_PTR(ret);
  

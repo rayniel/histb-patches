@@ -1,4 +1,4 @@
-From 417e075374f038505145ec6d0a0a12dfebedf9dc Mon Sep 17 00:00:00 2001
+From 83e08197465295353eddb6d7200e4883f8121640 Mon Sep 17 00:00:00 2001
 From: David Yang <mmyangfl@gmail.com>
 Date: Tue, 27 Oct 2026 17:43:49 +0800
 Subject: [PATCH 2/2] media: platform: add the HiSTB JPEG encoder driver
@@ -18,15 +18,14 @@ hand-written encoder_cmd pair goes away with it.
 
 Signed-off-by: David Yang <mmyangfl@gmail.com>
 ---
- drivers/media/platform/hisilicon/Kconfig      |   19 +
+ drivers/media/platform/hisilicon/Kconfig      |   20 +
  drivers/media/platform/hisilicon/Makefile     |    1 +
- drivers/media/platform/hisilicon/histb-jpge.c | 1720 +++++++++++++++++
- 3 files changed, 1740 insertions(+)
- create mode 100644 drivers/media/platform/hisilicon/histb-jpge.c
+ drivers/media/platform/hisilicon/histb-jpge.c | 1732 +++++++++++++++++
+ 3 files changed, 1753 insertions(+)
 
 --- /dev/null
 +++ b/drivers/media/platform/hisilicon/histb-jpge.c
-@@ -0,0 +1,1719 @@
+@@ -0,0 +1,1732 @@
 +// SPDX-License-Identifier: GPL-2.0-or-later
 +/*
 + * JPEG encoder (JPGE) for HiSilicon Hi3798MV100.
@@ -46,34 +45,34 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
 + * that header.
 + *
 + * The picture is copied into the scratch rather than coded in place: a client's
-+ * buffer is cached memory and this block is not cache-coherent, so a job against
-+ * it can code bytes the CPU has not written out yet. The decoder side keeps its
-+ * bitstream in coherent memory for the same reason.
++ * buffer is cached memory and this block is not cache-coherent, so a job
++ * against it can code bytes the CPU has not written out yet. The decoder side
++ * keeps its bitstream in coherent memory for the same reason.
 + *
 + * The block has no Huffman or frame-description registers: its coder is built
 + * around the standard Annex K tables, so the header has to advertise exactly
 + * those tables and the quantiser file uploaded to JPGE_QPT has to be the scaled
 + * form of the same constants.
 + *
-+ * The client feeds semi-planar NV12 or NV21 and the driver de-interleaves it into
-+ * two half-width planes, because that is the shape the reference's own copy
-+ * routine builds for this block. Measured on the board, the block does not
++ * The client feeds semi-planar NV12 or NV21 and the driver de-interleaves it
++ * into two half-width planes, because that is the shape the reference's own
++ * copy routine builds for this block. Measured on the board, the block does not
 + * distinguish the layouts: feeding the interleaved frame as-is and setting
 + * strFmt to semi-planar gives a byte-identical stream.
 + *
 + * The register layout and the programming order come from the vendor driver's
-+ * live path (the vendor's register header and HAL), which is built for
-+ * this chip but never shipped as a module, so it has never been the product's
-+ * own encode path.
++ * live path (the vendor's register header and HAL), which is built for this
++ * chip but never shipped as a module, so it has never been the product's own
++ * encode path.
 + *
 + * What the board shows, and where it stops. The block probes (version "V2R4"),
 + * resets, accepts a format and a quality, codes every job, raises the
 + * end-of-picture interrupt, reports its length through the write pointer below
-+ * the stream address, and its luma path is sound: a per-macroblock-coded picture
-+ * decodes through a reference decoder at its own codes with no level shift (flat
-+ * luma 128 comes back as 128.0). The JFIF header is byte-for-byte the
-+ * reference's own template and the quantiser upload matches its walk, table slots
-+ * included.
++ * the stream address, and its luma path is sound: a per-macroblock-coded
++ * picture decodes through a reference decoder at its own codes with no level
++ * shift (flat luma 128 comes back as 128.0). The JFIF header is byte-for-byte
++ * the reference's own template and the quantiser upload matches its walk, table
++ * slots included.
 + *
 + * Colour does not come out. Chroma is being consumed - a picture whose chroma
 + * varies within each 8x8 block costs 5782 bytes where the same luma with
@@ -127,10 +126,10 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
 +
 +/*
 + * Semi-planar in from the client, planar to the block: the driver splits the
-+ * interleaved pairs into Cb and Cr planes in its own scratch, because that is the
-+ * one input shape the reference's copy routine produces for this block (Y at full
-+ * height, then two half-height planes) and the only one whose chroma the coder
-+ * can be shown to read.
++ * interleaved pairs into Cb and Cr planes in its own scratch, because that is
++ * the one input shape the reference's copy routine produces for this block (Y
++ * at full height, then two half-height planes) and the only one whose chroma
++ * the coder can be shown to read.
 + */
 +static const u32 histb_jpge_out_fmts[] = {
 +	V4L2_PIX_FMT_NV12,
@@ -171,11 +170,11 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
 + * packageSel is the block's input pixel-layout selector, and the vendor OMX
 + * encoder's own table names the values: 0 is semi-planar with V before U, 1 is
 + * semi-planar with U before V, and the 141/120/216 values are the packed 4:2:2
-+ * layouts. The reference's JPEG path hardcodes 216 (Y0 U Y1 V) because it is fed
-+ * packed frames from the encoder side; feeding it semi-planar bytes with that
-+ * value makes the block run a colour conversion over them, which is what the
-+ * first board measurement of this driver produced: a flat chroma plane and a
-+ * shifted luma level.
++ * layouts. The reference's JPEG path hardcodes 216 (Y0 U Y1 V) because it is
++ * fed packed frames from the encoder side; feeding it semi-planar bytes with
++ * that value makes the block run a colour conversion over them, which is what
++ * the first board measurement of this driver produced: a flat chroma plane and
++ * a shifted luma level.
 + */
 +#define  JPGE_PKG_V_U		0	/* V before U */
 +#define  JPGE_PKG_U_V		1	/* U before V */
@@ -204,11 +203,11 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
 +#define JPGE_SWPTRADDR		0x048
 +
 +/*
-+ * The room the block may write, in whole bytes: the low six bits of the register
-+ * are not implemented, which is why the reference writes its byte size into the
-+ * word raw. Dividing that size by 64 instead makes the block
-+ * report its buffer full on the first picture - measured: 152064 written as
-+ * 0x940 refused a job that 152064 written as itself encoded.
++ * The room the block may write, in whole bytes: the low six bits of the
++ * register are not implemented, which is why the reference writes its byte size
++ * into the word raw. Dividing that size by 64 instead makes the block report
++ * its buffer full on the first picture - measured: 152064 written as 0x940
++ * refused a job that 152064 written as itself encoded.
 + */
 +#define JPGE_STRMBUFLEN		0x04c
 +#define  JPGE_STRMBUFLEN_UNIT	GENMASK(31, 6)	/* whole bytes, low 6 unused */
@@ -284,18 +283,18 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
 +#define JPGE_SETTLE_US		10	/* the reference's own wait around reset */
 +
 +/*
-+ * struct histb_jpge - one JPGE instance
-+ * @hw_lock: the block has no channels of its own, so a job holds it from the
-+ *	     first write to its completion; that also leaves @int_state and
-+ *	     @int_done to one writer and one reader
-+ */
-+/*
 + * PICFG bits the driver never sets: the top three are reserved, and the block
 + * ignores the clip window while its enable bit is clear, so both stay at the
 + * reset value here.
 + */
 +#define JPGE_PICFG_RESERVED		GENMASK(31, 29)
 +
++/*
++ * struct histb_jpge - one JPGE instance
++ * @hw_lock: the block has no channels of its own, so a job holds it from the
++ *	     first write to its completion; that also leaves @int_state and
++ *	     @int_done to one writer and one reader
++ */
 +struct histb_jpge {
 +	struct device		*dev;
 +	struct device		*memdev;
@@ -368,8 +367,8 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
 + * The quantiser file holds four values per word, and the reference walks the
 + * raster-ordered table a quarter-row at a time: word 2c carries column c of
 + * rows 0..3 and word 2c + 1 the same column of rows 4..7. Luma goes to table 0,
-+ * and the same chroma table is loaded twice more because the scan picks AC table
-+ * 1 for Cb and table 2 for Cr.
++ * and the same chroma table is loaded twice more because the scan picks AC
++ * table 1 for Cb and table 2 for Cr.
 + */
 +static void histb_jpge_write_qpt(struct histb_jpge *jpge, const u8 *lum,
 +				 const u8 *chr)
@@ -470,10 +469,10 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
 +/*
 + * histb_jpge_write_hdr() - lay out the header the block does not produce
 + *
-+ * Every field is the baseline, 8-bit, three-component form the entropy coder
-+ * is hard-wired to; the table ids have to agree with what the scan names and
-+ * with the order the quantiser file was loaded in. The luma sampling factor is
-+ * the one field that follows the picture's sampling.
++ * Every field is the baseline, 8-bit, three-component form the entropy coder is
++ * hard-wired to; the table ids have to agree with what the scan names and with
++ * the order the quantiser file was loaded in. The luma sampling factor is the
++ * one field that follows the picture's sampling.
 + */
 +static size_t histb_jpge_write_hdr(void *buf, const struct histb_jpge_q *pic,
 +				   const u8 *lum_qt, const u8 *chr_qt,
@@ -547,10 +546,10 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
 +
 +/*
 + * The reference only ever releases this block from reset; the assert is the one
-+ * addition, because the block is found held in reset by the bootloader and a job
-+ * must not start against an unknown state. The version register is polled
-+ * afterwards only as a "the window answers" check: it reads back "V2R4" once the
-+ * gate is on and zero while the clock is off.
++ * addition, because the block is found held in reset by the bootloader and a
++ * job must not start against an unknown state. The version register is polled
++ * afterwards only as a "the window answers" check: it reads back "V2R4" once
++ * the gate is on and zero while the clock is off.
 + */
 +static int histb_jpge_reset(struct histb_jpge *jpge)
 +{
@@ -575,8 +574,9 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
 +	writel(JPGE_INT_JOB, jpge->regs + JPGE_INTMASK);
 +
 +	/*
-+	 * The version register is only read as a "does the window answer" check: a
-+	 * zero here means the gate or the reset is not what the driver believes.
++	 * The version register is only read as a "does the window answer"
++	 * check: a zero here means the gate or the reset is not what the driver
++	 * believes.
 +	 */
 +	if (readl_relaxed_poll_timeout(jpge->regs + JPGE_VERSION, val, val, 10,
 +				       1000))
@@ -592,8 +592,8 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
 +
 +/*
 + * DIAGNOSTIC: the reference's register struct leaves 0x100 to 0x4fc as one
-+ * reserved block. Whether the block keeps state - or a chroma address - in there
-+ * is only answerable by looking.
++ * reserved block. Whether the block keeps state - or a chroma address - in
++ * there is only answerable by looking.
 + */
 +static void histb_jpge_dump_window(struct histb_jpge *jpge, const char *when)
 +{
@@ -799,11 +799,12 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
 +			    ctx->quality->val);
 +
 +	/*
-+	 * STRMADDR has to be 64-byte aligned, and it sits after the header and the
-+	 * copied picture with a whole alignment quantum to spare, so that the block's
-+	 * pointer block - the 32 bytes below STRMADDR - cannot land on anything the
-+	 * driver or the picture needs. The length register is the room from STRMADDR,
-+	 * rounded down to the 256-byte granularity the reference uses.
++	 * STRMADDR has to be 64-byte aligned, and it sits after the header and
++	 * the copied picture with a whole alignment quantum to spare, so that
++	 * the block's pointer block - the 32 bytes below STRMADDR - cannot land
++	 * on anything the driver or the picture needs. The length register is
++	 * the room from STRMADDR, rounded down to the 256-byte granularity the
++	 * reference uses.
 +	 */
 +	buf_len = round_down(ctx->cap_q.size, JPGE_ALIGN_BUFLEN);
 +	if (buf_len <= JPGE_ALIGN_STREAM)
@@ -840,8 +841,8 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
 +	jpge->int_state = 0;
 +	WRITE_ONCE(jpge->int_done, false);
 +	/*
-+	 * SRC_V names the third plane: the vendor HAL rejects the job when strFmt
-+	 * is planar and SRC_V does not point at a chroma plane.
++	 * SRC_V names the third plane: the vendor HAL rejects the job when
++	 * strFmt is planar and SRC_V does not point at a chroma plane.
 +	 */
 +	vaddr = base + cr_off;
 +	histb_jpge_program(jpge, &ctx->out_q, src_pic, base + cb_off, vaddr,
@@ -885,10 +886,11 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
 +	}
 +
 +	/*
-+	 * The block's own report is the write pointer below the stream address: how
-+	 * many bytes of the window the picture used, rounded up to its 64-byte
-+	 * granularity and filled with zeros. The picture proper ends at its
-+	 * end-of-image marker, which is where the stream handed to the client ends.
++	 * The block's own report is the write pointer below the stream address:
++	 * how many bytes of the window the picture used, rounded up to its
++	 * 64-byte granularity and filled with zeros. The picture proper ends at
++	 * its end-of-image marker, which is where the stream handed to the
++	 * client ends.
 +	 */
 +	wp = get_unaligned_le32(mem + strm_off - JPGE_PTR_BYTES);
 +	if (!wp || wp > buf_len) {
@@ -967,8 +969,9 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
 +		/*
 +		 * v4l2_m2m_suspend() waits for the context that is current, not
 +		 * for every one that is queued, so a job can still be scheduled
-+		 * while remove() runs. The buffers have to come back -- a client
-+		 * that never gets a completion waits for a device that is gone.
++		 * while remove() runs. The buffers have to come back -- a
++		 * client that never gets a completion waits for a device that
++		 * is gone.
 +		 */
 +		v4l2_m2m_buf_done_and_job_finish(jpge->m2m_dev, ctx->fh.m2m_ctx,
 +						 VB2_BUF_STATE_ERROR);
@@ -1006,8 +1009,8 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
 +}
 +
 +/*
-+ * The mem2m core owns the drain state: STOP records the last output buffer, or
-+ * - when none is queued - asks for the next capture buffer to be the end
++ * The mem2m core owns the drain state: STOP records the last output buffer,
++ * or - when none is queued - asks for the next capture buffer to be the end
 + * marker, and START clears the stopped state so the same session runs on. The
 + * one it tags is decided where the picture completes.
 + */
@@ -1020,9 +1023,9 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
 +	ret = v4l2_m2m_encoder_cmd(file, ctx->fh.m2m_ctx, cmd);
 +	/*
 +	 * A drain with nothing left to code is finished by the core inside this
-+	 * call, marker buffer and all, so the end of stream has to be said here:
-+	 * a session that codes no further picture never reaches the completion
-+	 * path that announces it.
++	 * call, marker buffer and all, so the end of stream has to be said
++	 * here: a session that codes no further picture never reaches the
++	 * completion path that announces it.
 +	 */
 +	if (!ret && cmd->cmd == V4L2_ENC_CMD_STOP &&
 +	    v4l2_m2m_has_stopped(ctx->fh.m2m_ctx))
@@ -1080,7 +1083,9 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
 +
 +	if (vb->planes[0].length < ctx->cap_q.size)
 +		return -EINVAL;
-+	/* The payload says how short the bitstream really was, once it is out. */
++	/*
++	 * The payload says how short the bitstream really was, once it is out.
++	 */
 +	vb2_set_plane_payload(vb, 0, 0);
 +
 +	return 0;
@@ -1093,9 +1098,10 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
 +	unsigned int i;
 +
 +	/*
-+	 * A drain asked for while no capture buffer was queued has no picture to
-+	 * put the end marker on, so the first one the client offers after it is
-+	 * the marker itself: no bytes, the LAST flag, and the session stopped.
++	 * A drain asked for while no capture buffer was queued has no picture
++	 * to put the end marker on, so the first one the client offers after it
++	 * is the marker itself: no bytes, the LAST flag, and the session
++	 * stopped.
 +	 */
 +	if (V4L2_TYPE_IS_CAPTURE(vb->vb2_queue->type) &&
 +	    vb2_is_streaming(vb->vb2_queue) &&
@@ -1115,7 +1121,9 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
 +{
 +	struct histb_jpge_ctx *ctx = vq->drv_priv;
 +
-+	/* Untag the previous stream's last output buffer before coding again. */
++	/*
++	 * Untag the previous stream's last output buffer before coding again.
++	 */
 +	v4l2_m2m_update_start_streaming_state(ctx->fh.m2m_ctx, vq);
 +
 +	return 0;
@@ -1317,9 +1325,9 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
 +
 +	/*
 +	 * The two queues are set independently, as on the decoder side: the
-+	 * picture geometry comes from OUTPUT and the bitstream bound from CAPTURE,
-+	 * and a CAPTURE format before an OUTPUT one is refused rather than guessed
-+	 * at.
++	 * picture geometry comes from OUTPUT and the bitstream bound from
++	 * CAPTURE, and a CAPTURE format before an OUTPUT one is refused rather
++	 * than guessed at.
 +	 */
 +	if (V4L2_TYPE_IS_OUTPUT(f->type)) {
 +		struct v4l2_pix_format cap = { 0 };
@@ -1329,9 +1337,10 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
 +			return ret;
 +		ctx->out_q = q;
 +		/*
-+		 * The bitstream queue describes the same picture, so a new geometry
-+		 * re-derives it; what the client asked for as the bound is carried
-+		 * over, since that is the one thing not dictated by the picture.
++		 * The bitstream queue describes the same picture, so a new
++		 * geometry re-derives it; what the client asked for as the
++		 * bound is carried over, since that is the one thing not
++		 * dictated by the picture.
 +		 */
 +		cap.pixelformat = V4L2_PIX_FMT_JPEG;
 +		cap.sizeimage = ctx->cap_q.size;
@@ -1404,7 +1413,9 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
 +		return -ENOMEM;
 +
 +	ctx->jpge = jpge;
-+	/* Both queues have one format each; the geometry is filled in by S_FMT. */
++	/*
++	 * Both queues have one format each; the geometry is filled in by S_FMT.
++	 */
 +	ctx->out_q.fourcc = histb_jpge_out_fmts[0];
 +	ctx->cap_q.fourcc = V4L2_PIX_FMT_JPEG;
 +
@@ -1496,8 +1507,9 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
 +		vq[i]->dev = ctx->jpge->memdev;
 +		/*
 +		 * Both planes are copied in the kernel, so a vmalloc queue is
-+		 * enough. It also keeps a dmabuf import usable: dma-contig hands
-+		 * the run path a NULL vaddr when the exporter keeps no mapping.
++		 * enough. It also keeps a dmabuf import usable: dma-contig
++		 * hands the run path a NULL vaddr when the exporter keeps no
++		 * mapping.
 +		 */
 +	}
 +	src_vq->type = V4L2_BUF_TYPE_VIDEO_OUTPUT;
@@ -1691,11 +1703,11 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
 +	struct histb_jpge *jpge = platform_get_drvdata(pdev);
 +
 +	/*
-+	 * v4l2_m2m_release() is only a kfree() in this tree, so it cannot be what
-+	 * waits for a job: a client parked in device_run would keep using the
-+	 * m2m device after remove returned. Pause the queue and let the running
-+	 * job finish while its interrupt is still live, then mask the line
-+	 * before the clock and reset go away -- a late report against an
++	 * v4l2_m2m_release() is only a kfree() in this tree, so it cannot be
++	 * what waits for a job: a client parked in device_run would keep using
++	 * the m2m device after remove returned. Pause the queue and let the
++	 * running job finish while its interrupt is still live, then mask the
++	 * line before the clock and reset go away -- a late report against an
 +	 * unclocked block is an abort inside the handler, not a lost wakeup.
 +	 */
 +	mutex_lock(&jpge->vdev_lock);
@@ -1748,7 +1760,7 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
 +MODULE_LICENSE("GPL");
 --- a/drivers/media/platform/hisilicon/Kconfig
 +++ b/drivers/media/platform/hisilicon/Kconfig
-@@ -20,3 +20,22 @@ config VIDEO_HISTB_JPGD
+@@ -21,3 +21,23 @@ config VIDEO_HISTB_JPGD
  
  	  To compile this driver as a module, choose M here: the module will be
  	  called histb-jpgd.
@@ -1759,6 +1771,7 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
 +	depends on V4L_MEM2MEM_DRIVERS
 +	depends on VIDEO_DEV
 +	select VIDEOBUF2_DMA_CONTIG
++	select VIDEOBUF2_VMALLOC
 +	select V4L2_MEM2MEM_DEV
 +	select V4L2_JPEG_HELPER
 +	help

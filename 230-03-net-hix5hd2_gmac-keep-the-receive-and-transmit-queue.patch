@@ -1,0 +1,139 @@
+From cab398650ebd10cd77756604944340c76fc37fbe Mon Sep 17 00:00:00 2001
+From: David Yang <mmyangfl@gmail.com>
+Date: Sat, 24 Oct 2026 14:43:09 +0800
+Subject: [PATCH 3/3] net: hix5hd2_gmac: keep the receive and transmit queues
+ alive across a close
+
+hix5hd2_net_close() frees the receive and transmit buffers while the
+block still holds the sixteen free-queue descriptors it has already
+fetched, and the cursors of all four queues outlive the close.
+
+A port that keeps receiving then DMAs arrived frames into buffers the
+slab has already taken back; on an AR513W (hi3716cv200) the descriptors
+the block consumed at the next open all carried the previous session's
+stamps, and the frames received then came up as slab garbage -- six
+parsed as LLC, the rest with an unrecognized ethertype.
+
+Carry the receive and transmit buffers through the close and release
+them with the rings when the device goes away, so that the block keeps
+ownership of every address it prefetches. A reopened interface then
+delivers whatever the block received into the retained buffers since
+the close, and the rings stay mapped while the interface is down.
+
+The sibling hisi_femac block had the same defect and reset the port
+before freeing its ring (d54b21d82430); this block's interface reset
+leaves the prefetched descriptors in place, and the reset that clears
+the queue state also resets the switch-fabric port the MAC feeds.
+
+Fixes: 57c5bc9ad7d7 ("net: hisilicon: add hix5hd2 mac driver")
+Cc: stable@vger.kernel.org
+Signed-off-by: David Yang <mmyangfl@gmail.com>
+---
+ drivers/net/ethernet/hisilicon/hix5hd2_gmac.c | 51 ++++++++++++++++---
+ 1 file changed, 43 insertions(+), 8 deletions(-)
+
+--- a/drivers/net/ethernet/hisilicon/hix5hd2_gmac.c
++++ b/drivers/net/ethernet/hisilicon/hix5hd2_gmac.c
+@@ -792,7 +792,14 @@ static netdev_tx_t hix5hd2_net_xmit(stru
+ 	return NETDEV_TX_OK;
+ }
+ 
+-static void hix5hd2_free_dma_desc_rings(struct hix5hd2_priv *priv)
++/*
++ * Release the receive buffers when the device goes away, not when the interface
++ * is closed: the block prefetches sixteen free-queue descriptors and keeps them
++ * across a close, so freeing rx_skb[] there hands it buffers it still owns and
++ * the reopened interface receives buffers no DMA ever wrote. Release them with
++ * the rings instead.
++ */
++static void hix5hd2_release_rx_buffers(struct hix5hd2_priv *priv)
+ {
+ 	struct hix5hd2_desc *desc;
+ 	dma_addr_t addr;
+@@ -810,15 +817,35 @@ static void hix5hd2_free_dma_desc_rings(
+ 		dev_kfree_skb_any(skb);
+ 		priv->rx_skb[i] = NULL;
+ 	}
++}
++
++/*
++ * The transmit buffers stay owned across a close for the same reason: the queue
++ * cursors of both directions survive one, so a close can leave the block
++ * holding posted or completed descriptors whose skbs a free here would release.
++ * Their address lives in the buffer-queue descriptor the driver wrote at xmit
++ * time, and scatter-gather skbs are unmapped through the coherent descriptor,
++ * the way hix5hd2_xmit_reclaim() does it.
++ */
++static void hix5hd2_release_tx_buffers(struct hix5hd2_priv *priv)
++{
++	struct hix5hd2_desc *desc;
++	dma_addr_t addr;
++	int i;
+ 
+ 	for (i = 0; i < TX_DESC_NUM; i++) {
+ 		struct sk_buff *skb = priv->tx_skb[i];
+ 		if (skb == NULL)
+ 			continue;
+ 
+-		desc = priv->tx_rq.desc + i;
+-		addr = le32_to_cpu(desc->buff_addr);
+-		dma_unmap_single(priv->dev, addr, skb->len, DMA_TO_DEVICE);
++		if (skb_shinfo(skb)->nr_frags) {
++			hix5hd2_clean_sg_desc(priv, skb, i);
++		} else {
++			desc = priv->tx_bq.desc + i;
++			addr = le32_to_cpu(desc->buff_addr);
++			dma_unmap_single(priv->dev, addr, skb->len,
++					 DMA_TO_DEVICE);
++		}
+ 		dev_kfree_skb_any(skb);
+ 		priv->tx_skb[i] = NULL;
+ 	}
+@@ -873,7 +900,9 @@ static int hix5hd2_net_close(struct net_
+ 	hix5hd2_irq_disable(priv);
+ 	napi_disable(&priv->napi);
+ 	netif_stop_queue(dev);
+-	hix5hd2_free_dma_desc_rings(priv);
++	/* the buffers stay owned across the close; both rings are released with
++	 * the queues when the device goes away
++	 */
+ 
+ 	if (dev->phydev) {
+ 		phy_stop(dev->phydev);
+@@ -985,6 +1014,12 @@ static void hix5hd2_destroy_hw_desc_queu
+ {
+ 	int i;
+ 
++	/*
++	 * the receive buffers survive a close, so they are freed with the rings
++	 */
++	hix5hd2_release_rx_buffers(priv);
++	hix5hd2_release_tx_buffers(priv);
++
+ 	for (i = 0; i < QUEUE_NUMS; i++) {
+ 		if (priv->pool[i].desc) {
+ 			dma_free_coherent(priv->dev, priv->pool[i].size,
+@@ -1287,10 +1322,10 @@ static int hix5hd2_dev_probe(struct plat
+ 	return ret;
+ 
+ out_destroy_queue:
+-	if (HAS_CAP_TSO(priv->hw_cap))
+-		hix5hd2_destroy_sg_desc_queue(priv);
+ 	netif_napi_del(&priv->napi);
+ 	hix5hd2_destroy_hw_desc_queue(priv);
++	if (HAS_CAP_TSO(priv->hw_cap))
++		hix5hd2_destroy_sg_desc_queue(priv);
+ out_phy_node:
+ 	if (of_phy_is_fixed_link(node))
+ 		of_phy_deregister_fixed_link(node);
+@@ -1319,9 +1354,9 @@ static void hix5hd2_dev_remove(struct pl
+ 	mdiobus_unregister(priv->bus);
+ 	mdiobus_free(priv->bus);
+ 
++	hix5hd2_destroy_hw_desc_queue(priv);
+ 	if (HAS_CAP_TSO(priv->hw_cap))
+ 		hix5hd2_destroy_sg_desc_queue(priv);
+-	hix5hd2_destroy_hw_desc_queue(priv);
+ 	if (of_phy_is_fixed_link(pdev->dev.of_node))
+ 		of_phy_deregister_fixed_link(pdev->dev.of_node);
+ 	of_node_put(priv->phy_node);

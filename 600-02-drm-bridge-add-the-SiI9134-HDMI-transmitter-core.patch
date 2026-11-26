@@ -1,4 +1,4 @@
-From 63b736d96430b8c7ea514b1bc9fdaa5744c74d0b Mon Sep 17 00:00:00 2001
+From 0f1fe82d9f19b49cd31112bf6faa5adb464c87a1 Mon Sep 17 00:00:00 2001
 From: David Yang <mmyangfl@gmail.com>
 Date: Tue, 27 Oct 2026 20:06:07 +0800
 Subject: [PATCH 2/2] drm/bridge: add the SiI9134 HDMI transmitter core
@@ -14,19 +14,16 @@ with a hand-written AVI infoframe.
 
 Signed-off-by: David Yang <mmyangfl@gmail.com>
 ---
- drivers/gpu/drm/bridge/Kconfig            |   15 +
+ drivers/gpu/drm/bridge/Kconfig            |   17 +
  drivers/gpu/drm/bridge/Makefile           |    2 +
  drivers/gpu/drm/bridge/hi3798mv100-hdmi.c |  621 ++++++++
- drivers/gpu/drm/bridge/sii9134.c          | 1643 +++++++++++++++++++++
+ drivers/gpu/drm/bridge/sii9134.c          | 1636 +++++++++++++++++++++
  drivers/gpu/drm/bridge/sii9134.h          |  150 ++
- 5 files changed, 2431 insertions(+)
- create mode 100644 drivers/gpu/drm/bridge/hi3798mv100-hdmi.c
- create mode 100644 drivers/gpu/drm/bridge/sii9134.c
- create mode 100644 drivers/gpu/drm/bridge/sii9134.h
+ 5 files changed, 2426 insertions(+)
 
 --- /dev/null
 +++ b/drivers/gpu/drm/bridge/sii9134.c
-@@ -0,0 +1,1643 @@
+@@ -0,0 +1,1636 @@
 +// SPDX-License-Identifier: GPL-2.0-or-later
 +/*
 + * Copyright (c) 2023 David Yang
@@ -784,8 +781,9 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
 +
 +static void sii9134_hw_init(struct sii9134 *sii)
 +{
-+	/* Basic bring-up; clocks and resets are handled by the wrapper. */
 +	/*
++	 * Basic bring-up; clocks and resets are handled by the wrapper.
++	 *
 +	 * SiI-PR-0039-F p.123 Table 17: PDTOT#=0 powers down the whole chip,
 +	 * PDIDCK#=0 blocks all IDCK-based logic. With any of the four
 +	 * power-down bits asserted only part of the register file accepts
@@ -897,14 +895,12 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
 +	/*
 +	 * The colour-format negotiation the connector ran picked the link
 +	 * format (the "color format" property is the userspace knob); on a DVI
-+	 * sink the core forces RGB regardless.  Every format this part carries
++	 * sink the core forces RGB regardless. Every format this part carries
 +	 * goes out as the transmitter's bypass: the channel hands over RGB or
 +	 * YCbCr 4:4:4 (see the video-input comment below) and none of the
 +	 * converter, the down-sampler or the CLIP_CS_ID declaration belongs to
 +	 * either path.
-+	 */
-+
-+	/*
++	 *
 +	 * The TMDS clock class decides the audio N value (4K formats use their
 +	 * own table), and the mode may change while a stream is up, so record
 +	 * it here for whichever side comes asking last.
@@ -914,12 +910,10 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
 +	/*
 +	 * Reset first, program everything afterwards: the soft reset puts the
 +	 * TPI register file back to its reset defaults (TX_SYS_CTRL1 reads 0x00
-+	 * after the pulse), so a DE generator enable written before it is
-+	 * wiped -- with DE off the TX waits for an input DE the DHD HDMI bus
-+	 * never sends, and no picture reaches the sink.
-+	 */
-+
-+	/*
++	 * after the pulse), so a DE generator enable written before it is wiped
++	 * -- with DE off the TX waits for an input DE the DHD HDMI bus never
++	 * sends, and no picture reaches the sink.
++	 *
 +	 * wait for the input pixel clock before resetting (50 ms timeout, reset
 +	 * anyway)
 +	 */
@@ -948,12 +942,13 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
 +
 +	/*
 +	 * Which clock edge carries the pixel bus. The bit resets to 1, and
-+	 * Hi3716CV200's own transmitter runs with it clear: measured there while
-+	 * it was displaying, TX_SYS_CTRL1 = 0x35 against this driver's 0x37. A
-+	 * mismatched sample edge is invisible to every other status bit -- the
-+	 * TMDS PLL locks, the channel counts frames, video is unblanked -- and
-+	 * still leaves the sink with blank data, so the edge belongs to the PHY
-+	 * contract the glue supplies rather than something this core can infer.
++	 * Hi3716CV200's own transmitter runs with it clear: measured there
++	 * while it was displaying, TX_SYS_CTRL1 = 0x35 against this driver's
++	 * 0x37. A mismatched sample edge is invisible to every other status
++	 * bit -- the TMDS PLL locks, the channel counts frames, video is
++	 * unblanked -- and still leaves the sink with blank data, so the edge
++	 * belongs to the PHY contract the glue supplies rather than something
++	 * this core can infer.
 +	 */
 +	if (sii->phy->edge_falling)
 +		sii9134_modify(sii, sii->map, TX_SYS_CTRL1_ADDR,
@@ -962,11 +957,10 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
 +	/*
 +	 * HDMI mode on the link; a DVI sink stays in the encoder's DVI mode.
 +	 * The same register's [5:3] is the packet mode: the SDK's table says
-+	 * 0b100 = 24 bits, which is what
-+	 * SI_SetDeepColor() writes for the non-deep-colour case, and a
-+	 * displaying Hi3716CV200 carries it (0x21). The reset value 0 is not
-+	 * one of the encodings, so it is programmed here rather than left to
-+	 * whatever the boot set.
++	 * 0b100 = 24 bits, which is what SI_SetDeepColor() writes for the
++	 * non-deep-colour case, and a displaying Hi3716CV200 carries it (0x21).
++	 * The reset value 0 is not one of the encodings, so it is programmed
++	 * here rather than left to whatever the boot set.
 +	 */
 +	sii9134_modify(sii, sii->map1, AUDP_TXCTRL_ADDR,
 +		       BIT_TXHDMI_MODE | AUDP_PACKET_MODE,
@@ -976,21 +970,19 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
 +	 * Video input: the display channel hands the transmitter either RGB or
 +	 * YCbCr 4:4:4 -- the negotiated output format decides which (the VDP
 +	 * driver picks the DHD data type and its GP0 CSC stage from the same
-+	 * connector state).  Either way the link carries exactly what the pins
-+	 * carry: the converter, the down-sampler and the CLIP_CS_ID
-+	 * declaration all stay clear.  (The link used to run YCbCr 4:2:2 out
-+	 * of the transmitter's own converter; the colour-format negotiation
-+	 * made the straight-through shape reachable, and the vendor's own
-+	 * displaying pipeline runs the same bypass -- the boot-state
-+	 * groundtruth carries TX_VID_MODE 0x20, dither only, at a channel
-+	 * whose hdmi_mode is 0.)
++	 * connector state). Either way the link carries exactly what the pins
++	 * carry: the converter, the down-sampler and the CLIP_CS_ID declaration
++	 * all stay clear. (The link used to run YCbCr 4:2:2 out of the
++	 * transmitter's own converter; the colour-format negotiation made the
++	 * straight-through shape reachable, and the vendor's own displaying
++	 * pipeline runs the same bypass -- the boot-state groundtruth carries
++	 * TX_VID_MODE 0x20, dither only, at a channel whose hdmi_mode is 0.)
 +	 *
 +	 * The demux/422to444/CSC bits of TX_VID_MODE belong to the opposite
 +	 * (YCbCr in, RGB out) direction and must stay clear: with DeMux set the
 +	 * chroma collapses to one value and red and blue both read back as
 +	 * green.
-+	 */
-+	/*
++	 *
 +	 * Input bus width: the VDP's HDMI bus carries 12 bits per channel, so
 +	 * VID_IN_MODE[2:1] is programmed for a 12-bit input. The soft reset
 +	 * above clears the field back to its default, and with the wrong width
@@ -1030,8 +1022,7 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
 +	 * Video timing: the DHD HDMI bus carries no DE signal, so the DE
 +	 * generator stays off (0x72:0x33 keeps its reset default) and the
 +	 * sync-derived window is programmed instead.
-+	 */
-+	/*
++	 *
 +	 * IADJUST bit2:0 keep their reset values (DE_ADJ#=1, datasheet p.14):
 +	 * use a read-modify-write here.
 +	 */
@@ -1103,13 +1094,13 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
 +	}
 +
 +	/*
-+	 * Infoframes: the connector's HDMI machinery generated the AVI from
-+	 * the negotiated output format (its declaration matches what the link
++	 * Infoframes: the connector's HDMI machinery generated the AVI from the
++	 * negotiated output format (its declaration matches what the link
 +	 * carries by construction), and update_infoframes() pushes it through
-+	 * the bridge's write callback below.  The HDMI-VSDB vendor packet the
-+	 * 4K formats need still goes out from here: the TPI's vendor slot on
-+	 * this part is written with the register sequence in
-+	 * sii9134_send_vsdb(), not with the generic vendor infoframe path.
++	 * the bridge's write callback below. The HDMI-VSDB vendor packet the 4K
++	 * formats need still goes out from here: the TPI's vendor slot on this
++	 * part is written with the register sequence in sii9134_send_vsdb(),
++	 * not with the generic vendor infoframe path.
 +	 *
 +	 * A DVI panel gets no HDMI-only packets.
 +	 */
@@ -1205,14 +1196,14 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
 +}
 +
 +/*
-+ * Infoframe plumbing for the connector's HDMI machinery.  The AVI is packed
-+ * by the core from the negotiated output format and arrives with the CTA
-+ * header on; this hardware's packet buffers take the payload without it, the
-+ * same four bytes the hand-rolled path used to shave off.  The HDMI vendor
-+ * callbacks are required by the bridge connector but this part's 4K VSDB is
-+ * written with its own register sequence from atomic_enable, so they are
-+ * graceful no-ops: the core only calls them when it generated a vendor frame
-+ * itself, and nothing the sink needs is in them on this transmitter.
++ * Infoframe plumbing for the connector's HDMI machinery. The AVI is packed by
++ * the core from the negotiated output format and arrives with the CTA header
++ * on; this hardware's packet buffers take the payload without it, the same four
++ * bytes the hand-rolled path used to shave off. The HDMI vendor callbacks are
++ * required by the bridge connector but this part's 4K VSDB is written with its
++ * own register sequence from atomic_enable, so they are graceful no-ops: the
++ * core only calls them when it generated a vendor frame itself, and nothing the
++ * sink needs is in them on this transmitter.
 + */
 +static int sii9134_bridge_hdmi_clear_avi_infoframe(struct drm_bridge *bridge)
 +{
@@ -1602,14 +1593,13 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
 +
 +	sii9134->bridge.of_node = dev->of_node;
 +	/*
-+	 * DRM_BRIDGE_OP_HDMI turns the connector the master builds into an
-+	 * HDMI connector: the "color format" property becomes the userspace
-+	 * knob for RGB vs YCbCr, the core validates the request against the
-+	 * sink's EDID and this bitmask, and the AVI infoframe is generated to
-+	 * match the negotiation.  The transmitter's bypass carries RGB and
-+	 * YCbCr 4:4:4 alike; 4:2:2 and 4:2:0 are not advertised because this
-+	 * generation has neither a DHD 4:2:2 producer nor an HDMI 2.0 4:2:0
-+	 * path.
++	 * DRM_BRIDGE_OP_HDMI turns the connector the master builds into an HDMI
++	 * connector: the "color format" property becomes the userspace knob for
++	 * RGB vs YCbCr, the core validates the request against the sink's EDID
++	 * and this bitmask, and the AVI infoframe is generated to match the
++	 * negotiation. The transmitter's bypass carries RGB and YCbCr 4:4:4
++	 * alike; 4:2:2 and 4:2:0 are not advertised because this generation has
++	 * neither a DHD 4:2:2 producer nor an HDMI 2.0 4:2:0 path.
 +	 */
 +	sii9134->bridge.ops = DRM_BRIDGE_OP_DETECT | DRM_BRIDGE_OP_EDID |
 +			      DRM_BRIDGE_OP_HDMI;
@@ -1825,7 +1815,7 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
 +#endif
 --- /dev/null
 +++ b/drivers/gpu/drm/bridge/hi3798mv100-hdmi.c
-@@ -0,0 +1,620 @@
+@@ -0,0 +1,621 @@
 +// SPDX-License-Identifier: GPL-2.0-or-later
 +/*
 + * Copyright (c) 2023 David Yang
@@ -2110,12 +2100,12 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
 + *
 + * Same register file at base + 0x1800, word-strided like the bank windows, but
 + * the bit assignment and the whole bring-up belong to a different generation:
-+ * the vendor keeps them in two #if branches of the same functions in
-+ * its PHY driver, and the branch for this part writes ten
-+ * registers the mv100 branch never touches -- including the PLL control and the
-+ * bias generator -- and then resets the PLL by asserting power-down. Reusing the
-+ * mv100 values here is what makes the transmitter measure its own input timing
-+ * (hres/vres nonzero) while the TMDS clock never locks.
++ * the vendor keeps them in two #if branches of the same functions in its PHY
++ * driver, and the branch for this part writes ten registers the mv100 branch
++ * never touches -- including the PLL control and the bias generator -- and then
++ * resets the PLL by asserting power-down. Reusing the mv100 values here is what
++ * makes the transmitter measure its own input timing (hres/vres nonzero) while
++ * the TMDS clock never locks.
 + *
 + * The mv100 names above describe this part's numbering differently, so these
 + * macros are indexed by the vendor's own register number and named after the
@@ -2167,9 +2157,9 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
 +{
 +	/*
 +	 * The PHY's power-up is bit 4 and its output enable bit 5 of one word
-+	 * per the vendor PHY driver, so releasing the reset has to come
-+	 * first: enabling the output while the PLL is still powered down is the
-+	 * one order this part does not accept.
++	 * per the vendor PHY driver, so releasing the reset has to come first:
++	 * enabling the output while the PLL is still powered down is the one
++	 * order this part does not accept.
 +	 */
 +	if (on) {
 +		hi3798mv100_hdmi_phy_update(sii, CV200_PHY_OE, CV200_RG_PWR_UP,
@@ -2199,15 +2189,16 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
 +	.swing = hi3716cv200_hdmi_phy_swing,
 +	.edge_falling = true,
 +	/*
-+	 * No .dvi_enc_in_ctrl here: this part owns the encoder on the PHY side, so
-+	 * TEST_TX.DVI_ENC_BYPASS has to stay as reset left it. The vendor SDK never
-+	 * writes TEST_TX on cv200 -- SI_TX_CTRL_DVIEncoder(), the only writer of that
-+	 * bit, compiles its body for the mv100 family only, and InitTestCtrlReg()
-+	 * returns before its #if 0 block -- and its live page-1 TEST_TX reads 0x08
-+	 * (BIT_DVI_ENC_BYPASS) while it displays. Measured on the board: with the bit
-+	 * cleared, as copying the mv100 flag did, the sink saw nothing but the
-+	 * transmitter's own timing; setting it back by hand changed every frame the
-+	 * capture card produced in that window.
++	 * No .dvi_enc_in_ctrl here: this part owns the encoder on the PHY side,
++	 * so TEST_TX.DVI_ENC_BYPASS has to stay as reset left it. The vendor
++	 * SDK never writes TEST_TX on cv200 -- SI_TX_CTRL_DVIEncoder(), the
++	 * only writer of that bit, compiles its body for the mv100 family only,
++	 * and InitTestCtrlReg() returns before its #if 0 block -- and its live
++	 * page-1 TEST_TX reads 0x08 (BIT_DVI_ENC_BYPASS) while it displays.
++	 * Measured on the board: with the bit cleared, as copying the mv100
++	 * flag did, the sink saw nothing but the transmitter's own timing;
++	 * setting it back by hand changed every frame the capture card produced
++	 * in that window.
 +	 */
 +};
 +
@@ -2448,13 +2439,15 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
 +MODULE_AUTHOR("David Yang <mmyangfl@gmail.com>");
 --- a/drivers/gpu/drm/bridge/Kconfig
 +++ b/drivers/gpu/drm/bridge/Kconfig
-@@ -328,6 +328,21 @@ config DRM_SII902X
+@@ -328,6 +328,23 @@ config DRM_SII902X
  	help
  	  Silicon Image sii902x bridge chip driver.
  
 +config DRM_SII9134
 +	tristate "Silicon Image SiI9134 HDMI 1.4 transmitter"
 +	depends on OF
++	select DRM_DISPLAY_HELPER
++	select DRM_DISPLAY_HDMI_STATE_HELPER
 +	select DRM_KMS_HELPER
 +	select REGMAP
 +	select SND_SOC_HDMI_CODEC if SND_SOC

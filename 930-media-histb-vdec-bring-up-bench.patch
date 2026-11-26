@@ -1,4 +1,4 @@
-From 35525654e8a3c43f6e49ad0562aa2025c38e5e81 Mon Sep 17 00:00:00 2001
+From 41f86beafde0445a6735601d66826d8c59b17903 Mon Sep 17 00:00:00 2001
 From: David Yang <mmyangfl@gmail.com>
 Date: Wed, 4 Nov 2026 00:17:21 +0800
 Subject: [PATCH] media: histb-vdec bring-up bench
@@ -20,18 +20,18 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
 ---
  .../platform/hisilicon/histb-vdec/Makefile    |   3 +
  .../hisilicon/histb-vdec/histb_vdec_core.c    |   4 +-
- .../hisilicon/histb-vdec/histb_vdec_v2.h      |  26 ++-
- .../hisilicon/histb-vdec/histb_vdec_v2_drv.c  |  26 ++-
+ .../hisilicon/histb-vdec/histb_vdec_v2.h      |  28 ++-
+ .../hisilicon/histb-vdec/histb_vdec_v2_drv.c  |  19 +-
  .../hisilicon/histb-vdec/histb_vdec_v2_h264.c |  22 +-
- .../hisilicon/histb-vdec/histb_vdec_v2_hevc.c | 200 +++++++++++++++---
- .../hisilicon/histb-vdec/histb_vdec_v2_hw.c   |  62 ++++++
- .../histb-vdec/histb_vdec_v2_mpeg2.c          |  38 +++-
+ .../hisilicon/histb-vdec/histb_vdec_v2_hevc.c | 217 ++++++++++++++----
+ .../hisilicon/histb-vdec/histb_vdec_v2_hw.c   |  62 +++++
+ .../histb-vdec/histb_vdec_v2_mpeg2.c          |  38 ++-
  .../histb-vdec/histb_vdec_v2_mpeg4.c          |   6 +-
- .../hisilicon/histb-vdec/histb_vdec_v2_regs.h |  10 +-
+ .../hisilicon/histb-vdec/histb_vdec_v2_regs.h |   9 +-
  .../hisilicon/histb-vdec/histb_vdec_v5.h      |   7 +
  .../hisilicon/histb-vdec/histb_vdec_v5_drv.c  |  14 +-
  .../hisilicon/histb-vdec/histb_vdec_v5_h264.c |   3 +-
- 13 files changed, 351 insertions(+), 70 deletions(-)
+ 13 files changed, 353 insertions(+), 79 deletions(-)
 
 --- a/drivers/media/platform/hisilicon/histb-vdec/Makefile
 +++ b/drivers/media/platform/hisilicon/histb-vdec/Makefile
@@ -53,7 +53,7 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
  histb-vdec-y += histb_vdec_v5_hevc.o
 --- a/drivers/media/platform/hisilicon/histb-vdec/histb_vdec_core.c
 +++ b/drivers/media/platform/hisilicon/histb-vdec/histb_vdec_core.c
-@@ -554,8 +554,8 @@ static int histb_vdec_queue_init(void *p
+@@ -556,8 +556,8 @@ static int histb_vdec_queue_init(void *p
  	src_vq->ops = &histb_vdec_queue_ops;
  	src_vq->mem_ops = &vb2_dma_contig_memops;
  	/*
@@ -74,15 +74,17 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
  struct regmap;
  
  #define HISTB_VDEC_NAME			"histb-vdec"
-@@ -133,11 +134,12 @@ static inline unsigned int histb_vdec_he
+@@ -132,12 +133,13 @@ static inline unsigned int histb_vdec_he
+ }
  
  /*
-  * Frame-buffer geometry of the 1D (tiled) write path, measured on the board
-- * and matched to the geometry the firmware programs for H.264. The VDM writes
-- * tiles of 256 bytes by 16 picture rows: inside a band the line pitch is the
-- * tile width, VDM_YSTRIDE_1D carries the pitch *between* bands, and the chroma
-- * tiles start behind the whole luma band array plus a per-picture 1D area. The
-- * band count rounds up to an even number because field coding reserves a pair.
+- * Frame-buffer geometry of the 1D (tiled) write path, measured on the board and
+- * matched to the geometry the firmware programs for H.264. The VDM writes tiles
+- * of 256 bytes by 16 picture rows: inside a band the line pitch is the tile
+- * width, VDM_YSTRIDE_1D carries the pitch *between* bands, and the chroma tiles
+- * start behind the whole luma band array plus a per-picture 1D area. The band
+- * count rounds up to an even number because field coding reserves a pair.
++ * Frame-buffer geometry of the 1D (tiled) write path, measured on the board
 + * with the all-I_PCM probe and matched to the geometry the vendor firmware
 + * programs for H.264. The VDM writes tiles of 256 bytes by 16 picture rows:
 + * inside a band the line pitch is the tile width, VDM_YSTRIDE_1D carries the
@@ -134,41 +136,35 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
  #endif /* HISTB_VDEC_H */
 --- a/drivers/media/platform/hisilicon/histb-vdec/histb_vdec_v2_drv.c
 +++ b/drivers/media/platform/hisilicon/histb-vdec/histb_vdec_v2_drv.c
-@@ -69,15 +69,27 @@ static const histb_vdec_fmt_desc *const
- 	&histb_vdec_mpeg2_fmt,
- 	&histb_vdec_mpeg4_fmt,
- 	&histb_vdec_h263_fmt,
-+	/*
-+	 * VP8 is implemented (histb_vdec_vp8.c) but deliberately not
-+	 * registered: the VDM seeds its macroblock-layer bool decoder from a
-+	 * live 24-bit residue plus a count that depends on the symbol history
-+	 * (measured on the board: with both injected, the reference frame
-+	 * reproduces fully), and struct v4l2_vp8_entropy_coder_state carries
-+	 * only 8 bits of value, so no driver can compute the seed from the
-+	 * control. Doing it properly needs that control to carry the full live
-+	 * coder value and the count its header parse stops at.
-+	 */
+@@ -72,12 +72,24 @@ static const histb_vdec_fmt_desc *const
  };
  
  /*
 - * Hi3716CV200 runs an older VDH generation than Hi3798MV100. Its register
-- * offsets and every message block this driver programs are the same, but HEVC
-- * is missing outright: that generation has no HEVC header at all, its report
-- * word keeps the two CTB-size bits reserved, and the chip's own capability
-- * list is the Hi3798MV100 list without HEVC. So this list is the one above
-- * minus HEVC, and the first entry stays the default fourcc for both.
-+ * Hi3716CV200 runs an older VDH generation (the vendor build selects
-+ * VDH_DIR := HiVDHV200R004 for it, against HiVDHV300R001 for
-+ * Hi3798MV100). Its register offsets and every message block this driver
-+ * programs are the same, but HEVC is missing outright: that generation has no
-+ * HEVC header at all, its report word keeps the two CTB-size bits reserved, and
-+ * the chip's own capability list (the vendor's SupportedStd
-+ * block) is the Hi3798MV100 list without VFMW_HEVC. So this list is the one
-+ * above minus HEVC, and the first entry stays the default fourcc for both.
++ * VP8 is implemented (histb_vdec_vp8.c) but deliberately not registered: the
++ * VDM seeds its macroblock-layer bool decoder from a live 24-bit residue plus a
++ * count that depends on the symbol history (measured on the board: with both
++ * injected, the reference frame reproduces fully), and struct
++ * v4l2_vp8_entropy_coder_state carries only 8 bits of value, so no driver can
++ * compute the seed from the control. Doing it properly needs that control to
++ * carry the full live coder value and the count its header parse stops at.
++ */
++
++/*
++ * Hi3716CV200 runs an older VDH generation (the vendor build selects VDH_DIR :=
++ * HiVDHV200R004 for it, against HiVDHV300R001 for Hi3798MV100). Its register
+  * offsets and every message block this driver programs are the same, but HEVC
+  * is missing outright: that generation has no HEVC header at all, its report
+  * word keeps the two CTB-size bits reserved, and the chip's own capability list
+- * is the Hi3798MV100 list without HEVC. So this list is the one above minus
+- * HEVC, and the first entry stays the default fourcc for both.
++ * (the vendor's SupportedStd block) is the Hi3798MV100 list without VFMW_HEVC.
++ * So this list is the one above minus HEVC, and the first entry stays the
++ * default fourcc for both.
   */
  static const histb_vdec_fmt_desc *const histb_vdec_fmt_list_cv200[] = {
  	&histb_vdec_h264_fmt,
-@@ -936,6 +948,7 @@ int histb_vdec_v2_probe(struct platform_
+@@ -941,6 +953,7 @@ int histb_vdec_v2_probe(struct platform_
  	if (ret)
  		goto err_assert_reset;
  
@@ -178,13 +174,13 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
  	pm_runtime_put_autosuspend(&pdev->dev);
 --- a/drivers/media/platform/hisilicon/histb-vdec/histb_vdec_v2_h264.c
 +++ b/drivers/media/platform/hisilicon/histb-vdec/histb_vdec_v2_h264.c
-@@ -402,10 +402,11 @@ static void histb_h264_pack_declist(u32
+@@ -401,10 +401,11 @@ static void histb_h264_pack_declist(u32
   *
   * Board-measured, and the reason this stays shaped like the firmware's rather
   * than like the uAPI: with the key switched between bare apc (word D36 reads
-- * 0x00000020 for tx_m2) and 2 * apc + field (0x00008400) - both forms read
-- * back from the live message - the decoded pixels do not move at all, four
-- * frames each. The engine indexes references through the 5-bit list slots the
+- * 0x00000020 for tx_m2) and 2 * apc + field (0x00008400) - both forms read back
+- * from the live message - the decoded pixels do not move at all, four frames
+- * each. The engine indexes references through the 5-bit list slots the
 - * macroblock layer carries, not through this map.
 + * 0x00000020 for tx_m2) and 2 * apc + field (0x00008400) - both confirmed in
 + * the debugfs pool readback of the live message - the decoded pixels do not
@@ -300,18 +296,18 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
  static int histb_hevc_assemble_slice(struct histb_vdec_dev *dev,
  				     struct histb_vdec_ctx *ctx,
  				     struct histb_vdec_hevc_ctx *hevc,
-@@ -473,10 +536,20 @@ static int histb_hevc_assemble_slice(str
+@@ -473,11 +536,19 @@ static int histb_hevc_assemble_slice(str
  	unsigned int count0 = 0, count1 = 0;
  	unsigned int end_ctb, i;
  	/*
 -	 * Tiles are refused in histb_vdec_hevc_run, so every picture reaching
--	 * here is untiled and the tile-scan and raster-scan CTB orders coincide.
-+	 * Under tiles_enabled the vendor does not put the uAPI's tile-scan
-+	 * address into the raster-domain words: its HAL writes the
-+	 * tile-scan-to-raster converted value into D8/D9/D43 and the raw
-+	 * tile-scan address into D10/D44. BIT(16) makes this driver follow that
-+	 * split; without it, or without tiles, the two orders coincide and the
-+	 * default path is untouched.
+-	 * here is untiled and the tile-scan and raster-scan CTB orders
+-	 * coincide.
++	 * Under tiles_enabled the vendor does not put the uAPI's tile-scan address
++	 * into the raster-domain words: its HAL writes the tile-scan-to-raster
++	 * converted value into D8/D9/D43 and the raw tile-scan address into D10/D44.
++	 * BIT(16) makes this driver follow that split; without it, or without tiles,
++	 * the two orders coincide and the default path is untouched.
  	 */
 +	bool tiled = (pps->flags & V4L2_HEVC_PPS_FLAG_TILES_ENABLED) &&
 +		     (histb_vdec_hevc_ab & BIT(16));
@@ -323,17 +319,27 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
  	bool is_low_delay;
  	bool is_b = slice->slice_type == V4L2_HEVC_SLICE_TYPE_B;
  	bool is_p = slice->slice_type == V4L2_HEVC_SLICE_TYPE_P;
-@@ -635,8 +708,7 @@ static int histb_hevc_assemble_slice(str
- 	 * as the other codecs). Leaving it in does not only set the error flag
- 	 * -- the engine also decodes a few CTB columns from stale band state:
- 	 * with the untrimmed length r2 reaches 5/12 byte-exact frames, bs1
--	 * 10/12 and 512x240 0/12, all 12/12 once the trailing bits are
+@@ -631,13 +702,12 @@ static int histb_hevc_assemble_slice(str
+ 	if (data_bit + valid_bits > payload_bits)
+ 		valid_bits = payload_bits - data_bit;
+ 	/*
+-	 * The declared length stops at the last coded bit: rbsp_trailing_bits
+-	 * is byte alignment, not slice data (histb_vdec_trail_zero_bits(), same
+-	 * as the other codecs). Leaving it in does not only set the error
+-	 * flag -- the engine also decodes a few CTB columns from stale band
+-	 * state: with the untrimmed length r2 reaches 5/12 byte-exact frames,
+-	 * bs1 10/12 and 512x240 0/12, all 12/12 once the trailing bits are
 -	 * trimmed.
-+	 * 10/12 and 512x240 0/12, all 12/12 once the trailing bits are trimmed.
++	 * The declared length stops at the last coded bit: rbsp_trailing_bits is byte
++	 * alignment, not slice data (histb_vdec_trail_zero_bits(), same as the other
++	 * codecs). Leaving it in does not only set the error flag -- the engine also
++	 * decodes a few CTB columns from stale band state: with the untrimmed length
++	 * r2 reaches 5/12 byte-exact frames, bs1 10/12 and 512x240 0/12, all 12/12
++	 * once the trailing bits are trimmed.
  	 */
  	{
  		u32 trail = histb_vdec_trail_zero_bits(run->stream_va,
-@@ -656,7 +728,10 @@ static int histb_hevc_assemble_slice(str
+@@ -657,7 +727,10 @@ static int histb_hevc_assemble_slice(str
  	 * construct for "this slot carries no data" is the one-bit dummy slice
  	 * it inserts in front of a chain whose first slice starts mid-picture -
  	 * an explicit length of one bit - and that is explicit padding, not an
@@ -345,7 +351,7 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
  	 */
  	if (!valid_bits)
  		return -EINVAL;
-@@ -692,6 +767,17 @@ static int histb_hevc_assemble_slice(str
+@@ -693,6 +766,17 @@ static int histb_hevc_assemble_slice(str
  		  (is_low_delay ? BIT(27) : 0) |
  		  ((slice->flags & V4L2_HEVC_SLICE_PARAMS_FLAG_DEPENDENT_SLICE_SEGMENT) ?
  		   BIT(26) : 0);
@@ -363,29 +369,20 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
  	slot[7] = histb_hevc_slice_type_code(slice->slice_type) |
  		  (count0 << 2) | (count1 << 8) |
  		  ((slice->flags & V4L2_HEVC_SLICE_PARAMS_FLAG_MVD_L1_ZERO) ?
-@@ -718,14 +804,13 @@ static int histb_hevc_assemble_slice(str
- 		slot[23] = lower_32_bits(hevc->pmv_dma[col_pmv]);
- 	}
- 
--	/* D8/D9 carry the slice's start CTB in raster order and the
--	 * coordinates derived from it; D10 carries the same value in tile
--	 * order. For the untiled pictures this driver accepts the two orders
--	 * are equal.
--	 */
+@@ -723,9 +807,9 @@ static int histb_hevc_assemble_slice(str
+ 	 * derived from it; D10 carries the same value in tile order. For the
+ 	 * untiled pictures this driver accepts the two orders are equal.
+ 	 */
 -	slot[8] = tile_addr;
 -	slot[9] = ((tile_addr / run->width_ctbs) << 16) |
 -		  (tile_addr % run->width_ctbs);
-+	/* D8/D9 carry the raster address and the coordinates derived from it,
-+	 * D10 the tile-scan address of the slice start, which is what the
-+	 * vendor writes there.
-+	 */
 +	slot[8] = raster_addr;
 +	slot[9] = ((raster_addr / run->width_ctbs) << 16) |
 +		  (raster_addr % run->width_ctbs);
  	slot[10] = tile_addr;
  	slot[11] = (((u32)slice->slice_cb_qp_offset & 31) << 8) |
  		   ((u32)slice->slice_cr_qp_offset & 31);
-@@ -771,7 +856,9 @@ static int histb_hevc_assemble_slice(str
+@@ -771,7 +855,9 @@ static int histb_hevc_assemble_slice(str
  	 */
  	end_ctb = index < last ? run->slices[index + 1].slice_segment_addr - 1 :
  		  run->ctu_count - 1;
@@ -396,7 +393,7 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
  	/* D44 is the tile-scan version of the same end; the vendor converts
  	 * only the raster word.
  	 */
-@@ -817,7 +904,10 @@ static void histb_hevc_program_regs(stru
+@@ -817,7 +903,10 @@ static void histb_hevc_program_regs(stru
  
  	/* one timeout per pipeline stage, windows 0x3c..0x54 only */
  	for (i = 1; i <= 7; i++)
@@ -408,7 +405,7 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
  
  	vdm_write(dev, VDM_YSTADDR_1D, lower_32_bits(run->dst_dma));
  	/*
-@@ -888,8 +978,8 @@ static void histb_vdec_hevc_stop(struct
+@@ -888,8 +977,8 @@ static void histb_vdec_hevc_stop(struct
  /*
   * Hand the engine the slice span without its emulation-prevention bytes, the
   * staging the byte-exact H.264 layer also performs: the VDM decodes the bytes
@@ -419,62 +416,57 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
   *
   * A 0x03 is dropped only when the two preceding raw bytes are zero, which is
   * the decoder's own rule and so keeps a coded 0x03 that directly follows a
-@@ -1024,25 +1114,50 @@ static int histb_vdec_hevc_run(struct hi
+@@ -1023,10 +1112,16 @@ static int histb_vdec_hevc_run(struct hi
+ 		return -EINVAL;
  
  	/*
- 	 * The VDM reconstructs NV21 16x16 tiles: 8-bit 4:2:0 only, because CFG1
+-	 * The VDM reconstructs NV21 16x16 tiles: 8-bit 4:2:0 only, because CFG1
 -	 * of this decoder generation has no 10-bit enable field. These are
 -	 * judged per job, not in a control .try_ctrl(): the handler holds an
 -	 * all-zero default which TRY_EXT_CTRLS reads back as if a client had
--	 * set it, and chroma_format_idc 0 is such a default.
-+	 * of this decoder generation has no 10-bit enable field.
-+	 *
-+	 * Tiled pictures are refused (BIT(16) lifts the refusal only as the
-+	 * tile address-domain probe): with V4L2_HEVC_PPS_FLAG_TILES_ENABLED the
-+	 * engine stops after a partial first frame for every grid shape tried
-+	 * on the board, whether or not the tile info image is written, and each
-+	 * such job costs a frame decode timeout, which on an older build used
-+	 * to wedge the block for the other protocols; measured here it no
-+	 * longer does, so the refusal is about the picture, not about the
-+	 * lock-up.
-+	 *
-+	 * These are judged per job, not in a control .try_ctrl(): the handler
-+	 * holds an all-zero default which TRY_EXT_CTRLS reads back as if a
-+	 * client had set it, and chroma_format_idc 0 is such a default.
++	 * The VDM reconstructs NV21 16x16 tiles: 8-bit 4:2:0 only, because CFG1 of
++	 * this decoder generation has no 10-bit enable field. Tiled pictures are
++	 * refused (BIT(16) lifts the refusal only as the tile address-domain probe):
++	 * with V4L2_HEVC_PPS_FLAG_TILES_ENABLED the engine stops after a partial first
++	 * frame for every grid shape tried on the board, whether or not the tile info
++	 * image is written, and each such job costs a frame decode timeout, which on
++	 * an older build used to wedge the block for the other protocols; measured
++	 * here it no longer does, so the refusal is about the picture, not about the
++	 * lock-up. These are judged per job, not in a control .try_ctrl(): the handler
++	 * holds an all-zero default which TRY_EXT_CTRLS reads back as if a client had
+ 	 * set it, and chroma_format_idc 0 is such a default.
  	 */
  	if (run.sps->bit_depth_luma_minus8 || run.sps->bit_depth_chroma_minus8 ||
- 	    run.sps->chroma_format_idc != 1 ||
+@@ -1034,15 +1129,28 @@ static int histb_vdec_hevc_run(struct hi
  	    (run.sps->flags & V4L2_HEVC_SPS_FLAG_SEPARATE_COLOUR_PLANE))
  		return -EINVAL;
  	/*
 -	 * Tiled pictures are refused: with V4L2_HEVC_PPS_FLAG_TILES_ENABLED the
 -	 * engine stops after a partial first frame for every grid shape tried
--	 * on the board, whether or not the tile info image is written. Accepting
--	 * them would need the raster/tile address split the vendor applies, but
--	 * both local encoders emit a single slice per tiled picture, where the
--	 * two orders coincide, so the corpus cannot exercise the split and the
--	 * refusal is the delivered disposition.
-+	 * The refusal above the tile probe arm is the delivered disposition,
-+	 * and it happens before the doorbell: with the flag set and BIT(16)
-+	 * clear, the board reads three refusals, no "job programmed" line, no
-+	 * timeout, and the capture buffer comes back with bytesused 0. What
-+	 * accepting tiles needs is the raster/tile address split, not a longer
-+	 * timeout: the vendor converts four of the six address-bearing slice
-+	 * words through its CPU-side tile-scan-to-raster map when tiles are on
-+	 * (D8, D9, D43 get the raster address, D10 and D44 the tile-scan one,
-+	 * and D6 bits17:0 carry an independent-slice address the driver has no
-+	 * value for), and BIT(16)/BIT(17) are the arms that try to follow that.
-+	 * The arms do not decode either: the 2x2 grid wrote 0 of 4800 luma
-+	 * lines on all three frames and each job ran to the watchdog, and the
-+	 * best any tiled shape has done on the board is 1156/4800 luma plus
-+	 * 568/2400 chroma on a first frame, nothing after it. Judging the
-+	 * address split needs a tiled picture carried by more than one slice,
-+	 * because a single-slice picture makes both orders equal; neither local
-+	 * encoder will produce one (kvazaar emits one slice per tiled picture
-+	 * and refuses a slice start that is not on a tile-column edge, x265
-+	 * only does multi-slice with wavefront, which it treats as exclusive
-+	 * with tiles), so the corpus cannot close this and the disposition
-+	 * stays a refusal.
+-	 * on the board, whether or not the tile info image is written.
+-	 * Accepting them would need the raster/tile address split the vendor
+-	 * applies, but both local encoders emit a single slice per tiled
+-	 * picture, where the two orders coincide, so the corpus cannot exercise
+-	 * the split and the refusal is the delivered disposition.
++	 * The refusal above the tile probe arm is the delivered disposition, and it
++	 * happens before the doorbell: with the flag set and BIT(16) clear, the board
++	 * reads three refusals, no "job programmed" line, no timeout, and the capture
++	 * buffer comes back with bytesused 0. What accepting tiles needs is the
++	 * raster/tile address split, not a longer timeout: the vendor converts four of
++	 * the six address-bearing slice words through its CPU-side tile-scan-to-raster
++	 * map when tiles are on (D8, D9, D43 get the raster address, D10 and D44 the
++	 * tile-scan one, and D6 bits17:0 carry an independent-slice address the driver
++	 * has no value for), and BIT(16)/BIT(17) are the arms that try to follow that.
++	 * The arms do not decode either: the 2x2 grid wrote 0 of 4800 luma lines on
++	 * all three frames and each job ran to the watchdog, and the best any tiled
++	 * shape has done on the board is 1156/4800 luma plus 568/2400 chroma on a
++	 * first frame, nothing after it. Judging the address split needs a tiled
++	 * picture carried by more than one slice, because a single-slice picture makes
++	 * both orders equal; neither local encoder will produce one (kvazaar emits one
++	 * slice per tiled picture and refuses a slice start that is not on a
++	 * tile-column edge, x265 only does multi-slice with wavefront, which it treats
++	 * as exclusive with tiles), so the corpus cannot close this and the
++	 * disposition stays a refusal.
  	 */
 -	if (run.pps->flags & V4L2_HEVC_PPS_FLAG_TILES_ENABLED)
 +	if ((run.pps->flags & V4L2_HEVC_PPS_FLAG_TILES_ENABLED) &&
@@ -482,16 +474,36 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
  		return -EINVAL;
  	/*
  	 * A picture whose SPS declares scaling lists is not decodable here.
-@@ -1092,7 +1207,7 @@ static int histb_vdec_hevc_run(struct hi
- 	 * there is no span to hand the engine and no end to bound any slice's
- 	 * declared length by. Padding the declaration is not an option: the VDM
- 	 * decodes the bytes it is given and does not re-synchronise on its own
--	 * (histb_h264_pack_rbsp carries the measurement that shows
-+	 * (histb_h264_pack_rbsp carries the all-I_PCM measurement that shows
- 	 * it), so an empty span cannot be stretched into a decodable slice. A
- 	 * truncated access unit reaches this line only if it carries no slice
- 	 * NAL at all; the slice scan below otherwise refuses it on the count.
-@@ -1234,16 +1349,31 @@ static int histb_vdec_hevc_run(struct hi
+@@ -1085,17 +1193,17 @@ static int histb_vdec_hevc_run(struct hi
+ 
+ 	payload_bits = vb2_get_plane_payload(&src->vb2_buf, 0) * 8;
+ 	/*
+-	 * An OUTPUT buffer with no payload declares no access unit. Every
+-	 * stream address in the message is an offset inside this plane - the
+-	 * segment words D0 of each slice and VDM_STREAM_BASE are computed from
+-	 * its DMA address and bounded by payload_bits - so with zero bytes
+-	 * there is no span to hand the engine and no end to bound any slice's
+-	 * declared length by. Padding the declaration is not an option: the VDM
+-	 * decodes the bytes it is given and does not re-synchronise on its own
+-	 * (histb_h264_pack_rbsp carries the measurement that shows it), so an
+-	 * empty span cannot be stretched into a decodable slice. A truncated
+-	 * access unit reaches this line only if it carries no slice NAL at all;
+-	 * the slice scan below otherwise refuses it on the count.
++	 * An OUTPUT buffer with no payload declares no access unit. Every stream
++	 * address in the message is an offset inside this plane - the segment words D0
++	 * of each slice and VDM_STREAM_BASE are computed from its DMA address and
++	 * bounded by payload_bits - so with zero bytes there is no span to hand the
++	 * engine and no end to bound any slice's declared length by. Padding the
++	 * declaration is not an option: the VDM decodes the bytes it is given and does
++	 * not re-synchronise on its own (histb_h264_pack_rbsp carries the all-I_PCM
++	 * measurement that shows it), so an empty span cannot be stretched into a
++	 * decodable slice. A truncated access unit reaches this line only if it
++	 * carries no slice NAL at all; the slice scan below otherwise refuses it on
++	 * the count.
+ 	 */
+ 	if (!payload_bits)
+ 		return -EINVAL;
+@@ -1234,16 +1342,31 @@ static int histb_vdec_hevc_run(struct hi
  	run.width_ctbs = (run.width + (1u << run.ctb_log2) - 1) >> run.ctb_log2;
  	run.height_ctbs = (run.height + (1u << run.ctb_log2) - 1) >> run.ctb_log2;
  	/*
@@ -614,10 +626,10 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
 +MODULE_PARM_DESC(histb_vdec_mpeg2_ab, "MPEG-2 message A/B bits (0 = as derived)");
 +
 +/*
-  * MPEG-1 has no per-picture f_code: 11172-1 keeps one forward and one
-  * backward code in the GOP header, and the encoders in use write 1. A
-  * control that leaves the field 0 says nothing about the picture, and
-@@ -896,7 +907,7 @@ static int histb_vdec_mpeg2_run(struct h
+  * MPEG-1 has no per-picture f_code: 11172-1 keeps one forward and one backward
+  * code in the GOP header, and the encoders in use write 1. A control that
+  * leaves the field 0 says nothing about the picture, and r=0 is not a range the
+@@ -894,7 +905,7 @@ static int histb_vdec_mpeg2_run(struct h
  	       FIELD_PREP(GENMASK(24, 16), mb_height - 1);
  	histb_vdec_mpeg2_detect(ctx, histb_vdec_src_va(&src->vb2_buf),
  				vb2_get_plane_payload(&src->vb2_buf, 0));
@@ -626,7 +638,7 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
  	if (mpeg1)
  		w[0] |= BIT(25);
  
-@@ -1068,6 +1079,16 @@ static int histb_vdec_mpeg2_run(struct h
+@@ -1065,6 +1076,16 @@ static int histb_vdec_mpeg2_run(struct h
  	 * lands at the same pixels as without the arms, so the inter gap is not
  	 * a CFG1 programming choice.
  	 */
@@ -643,7 +655,7 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
  	vdm_write(dev, VDM_CFG1, cfg1);
  	vdm_write(dev, VDM_AVM_ADDR, pool->dma & ~15U);
  	vdm_write(dev, VDM_VAM_ADDR, histb_vdec_up_msgs_dma(pool) & ~15U);
-@@ -1091,7 +1112,20 @@ static int histb_vdec_mpeg2_run(struct h
+@@ -1088,7 +1109,20 @@ static int histb_vdec_mpeg2_run(struct h
  	for (i = 1; i <= 7; i++)
  		vdm_write(dev, VDM_TO(i), VDM_TIMEOUT_MOD);
  	vdm_write(dev, VDM_INT_STATE, 0xffffffff);
@@ -667,7 +679,7 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
  
 --- a/drivers/media/platform/hisilicon/histb-vdec/histb_vdec_v2_mpeg4.c
 +++ b/drivers/media/platform/hisilicon/histb-vdec/histb_vdec_v2_mpeg4.c
-@@ -1839,7 +1839,11 @@ static int histb_vdec_mpeg4_run(struct h
+@@ -1838,7 +1838,11 @@ static int histb_vdec_mpeg4_run(struct h
  	 * and an MPEG-4 VOP header is of the same order - so a buffer this
  	 * short holds no header at all, and anything longer is answered by the
  	 * span checks the parsers carry themselves rather than by this
@@ -682,14 +694,13 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
  		return -EINVAL;
 --- a/drivers/media/platform/hisilicon/histb-vdec/histb_vdec_v2_regs.h
 +++ b/drivers/media/platform/hisilicon/histb-vdec/histb_vdec_v2_regs.h
-@@ -107,14 +107,15 @@
-  * data path does not use the SCD. The firmware pokes these registers
-  * around its VDM starts, and the live paths here follow it for the VDH
-  * gate on every picture (histb_vdec_hw.c) and for the MPEG-4 width bit of
-- * EMAR_ID (histb_vdec_mpeg4.c); AVS_FLAG and SELRST are not written by any
-- * live path.
-+ * EMAR_ID (histb_vdec_mpeg4.c); AVS_FLAG is never written, and SELRST is
-+ * only reached by the MPEG-2 A/B instrument.
+@@ -106,13 +106,15 @@
+  * path does not use the SCD. The firmware pokes these registers around its VDM
+  * starts, and the live paths here follow it for the VDH gate on every picture
+  * (histb_vdec_hw.c) and for the MPEG-4 width bit of EMAR_ID
+- * (histb_vdec_mpeg4.c); AVS_FLAG and SELRST are not written by any live path.
++ * (histb_vdec_mpeg4.c); AVS_FLAG is never written, and SELRST is only reached
++ * by the MPEG-2 A/B instrument.
   */
  #define SCD_AVS_FLAG			0x000
  #define SCD_EMAR_ID			0x004
@@ -701,7 +712,7 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
   */
  #define SCD_VDH_SELRST			0x008
  #define SCD_VDH_CK_GT			0x00c
-@@ -134,7 +135,7 @@
+@@ -132,7 +134,7 @@
  /*
   * Firmware channel type codes (dispatch table); the VDM_CFG1_VID_STD register
   * field carries its own per-protocol codes, which each codec source defines
@@ -710,7 +721,7 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
   */
  enum histb_vdec_vidstd {
  	HISTB_VIDSTD_H264	= 0,
-@@ -150,6 +151,7 @@ enum histb_vdec_vidstd {
+@@ -148,6 +150,7 @@ enum histb_vdec_vidstd {
  	HISTB_VIDSTD_VP6F	= 10,
  	HISTB_VIDSTD_VP6	= 11,
  	HISTB_VIDSTD_VP6A	= 12,
@@ -740,7 +751,7 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
  };
  
  static inline void *histb_vdec_v5_slot(struct histb_vdec_v5 *dec,
-@@ -270,6 +273,10 @@ struct histb_vdec_v5_job {
+@@ -271,6 +274,10 @@ struct histb_vdec_v5_job {
  	void		*slice;		/* packed first slice slot */
  };
  
@@ -757,11 +768,11 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
  /*
   * HiSilicon HiSTB video decoder driver, V5R6 generation.
   *
-- * Claims the block, checks its clock-enable, reset and interrupt contract
-- * on the board and hands frames to the protocol sources.
-+ * Bring-up stage: claim the block, prove its clock-enable, reset and
-+ * interrupt contract on the board, and host the probe that measures the geometry
-+ * the vendor documentation leaves open.
+- * Claims the block, checks its clock-enable, reset and interrupt contract on
+- * the board and hands frames to the protocol sources.
++ * Bring-up stage: claim the block, prove its clock-enable, reset and interrupt
++ * contract on the board, and host the probe that measures the geometry the
++ * vendor documentation leaves open.
   */
  #include <linux/bitfield.h>
  #include <linux/mfd/syscon.h>

@@ -1,4 +1,4 @@
-From 30aeebff628a6cc1e554811ef6e166a9bc0c23b1 Mon Sep 17 00:00:00 2001
+From 14ebe24e13f92b3a9d0ec11cce76fd3299c3d92a Mon Sep 17 00:00:00 2001
 From: David Yang <mmyangfl@gmail.com>
 Date: Wed, 21 Oct 2026 14:36:43 +0800
 Subject: [PATCH 1/3] ARM: dts: hisilicon: describe the Hi3716CV200 SoC
@@ -18,22 +18,26 @@ GMAC ports, the Mali-400 GPU, the JPEG pair and the video codecs, and
 the display channel with the SiI9134 transmitter, the AIAO block, the
 internal DAC and the sound card.
 
+The CPU cluster scales through the CRG mux and one rail per board: the
+OPP table is family-level, but the converters that turn the PMOC PWM
+cells into the rails and each CPU's cpu-supply are board facts and live
+in the board files.
+
 Describe the SoC, leaving most blocks disabled for the board to switch
 on.
 
 Signed-off-by: David Yang <mmyangfl@gmail.com>
 ---
- arch/arm/boot/dts/hisilicon/hi3716cv200.dtsi | 1329 ++++++++++++++++++
- 1 file changed, 1329 insertions(+)
+ arch/arm/boot/dts/hisilicon/hi3716cv200.dtsi | 1390 ++++++++++++++++++
+ 1 file changed, 1390 insertions(+)
  create mode 100644 arch/arm/boot/dts/hisilicon/hi3716cv200.dtsi
 
 --- /dev/null
 +++ b/arch/arm/boot/dts/hisilicon/hi3716cv200.dtsi
-@@ -0,0 +1,1329 @@
+@@ -0,0 +1,1390 @@
 +// SPDX-License-Identifier: GPL-2.0-or-later OR MIT
 +/*
 + * HiSilicon Hi3716CV200 (2x Cortex-A9, 32-bit).
-+ *
 + */
 +
 +#include <dt-bindings/clock/hisilicon,hi3716cv200-crg.h>
@@ -68,9 +72,9 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
 +
 +	/*
 +	 * Not a child of the soc bus: every child of a simple-bus has to be
-+	 * addressable through its parent's ranges, and this node has no
-+	 * address of its own. The same shape is used at the top level by
-+	 * bcm7445.dtsi and rockchip/rk3288-veyron.dtsi.
++	 * addressable through its parent's ranges, and this node has no address
++	 * of its own. The same shape is used at the top level by bcm7445.dtsi
++	 * and rockchip/rk3288-veyron.dtsi.
 +	 */
 +	reboot {
 +		compatible = "syscon-reboot";
@@ -90,7 +94,6 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
 +			enable-method = "hisilicon,hi3716cv200-smp";
 +			clocks = <&crg HI3716CV200_CPU_FREQ_SEL_CFG_CRG>;
 +			operating-points-v2 = <&cpu_opp_table>;
-+			cpu-supply = <&vddcpu>;
 +		};
 +
 +		cpu1: cpu@1 {
@@ -108,6 +111,9 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
 +	 * the HI_VDD_MPU_OPP1_UV to OPP5_UV macros -- rather than the lower
 +	 * words the board settles at once its HPM-driven AVS has had its say,
 +	 * because neither HPM nor AVS is implemented here.
++	 *
++	 * The converters themselves and each CPU's cpu-supply are the boards'
++	 * business and live in the board files.
 +	 */
 +	cpu_opp_table: opp-table {
 +		compatible = "operating-points-v2";
@@ -140,59 +146,32 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
 +	};
 +
 +	/*
-+	 * The converters rise as the duty cycle falls, hence the inverted
-+	 * pwm-dutycycle-range. The signals they take are &pmoc's PWM0 to PWM2:
-+	 * CPU (PMC6), core (PMC7), GPU (PMC8).
-+	 */
-+	vddcpu: regulator-cpu {
-+		compatible = "pwm-regulator";
-+		pwms = <&pmoc 0 10000>;
-+		pwm-dutycycle-range = <100 0>;
-+		regulator-name = "vdd-cpu";
-+		regulator-min-microvolt = <900000>;
-+		regulator-max-microvolt = <1315000>;
-+		regulator-always-on;
-+	};
-+
-+	vddcore: regulator-core {
-+		compatible = "pwm-regulator";
-+		pwms = <&pmoc 1 10000>;
-+		pwm-dutycycle-range = <100 0>;
-+		regulator-name = "vdd-core";
-+		regulator-min-microvolt = <900000>;
-+		regulator-max-microvolt = <1205000>;
-+		regulator-always-on;
-+	};
-+
-+	vddgpu: regulator-gpu {
-+		compatible = "pwm-regulator";
-+		pwms = <&pmoc 2 10000>;
-+		pwm-dutycycle-range = <100 0>;
-+		regulator-name = "vdd-gpu";
-+		regulator-min-microvolt = <900000>;
-+		regulator-max-microvolt = <1320000>;
-+		regulator-always-on;
-+	};
-+
-+	/*
++	 * The Cortex-A9 performance monitors: one PPI 6 overflow line shared by
++	 * both CPUs, so the affinity pair names them.
 +	 */
 +	pmu {
 +		compatible = "arm,cortex-a9-pmu";
 +		/*
-+		 * The node sits at the root, where no interrupt-parent is inherited
++		 * The node sits at the root, where no interrupt-parent is
++		 * inherited from, so the parent has to be named here.
 +		 */
 +		interrupt-parent = <&gic>;
 +		interrupts = <GIC_PPI 6 IRQ_TYPE_LEVEL_HIGH>;
 +		interrupt-affinity = <&cpu0>, <&cpu1>;
 +		/*
++		 * The board is booted by the vendor fastboot with no
++		 * trusted-firmware layer, so the kernel runs in secure SVC: the
++		 * SDER access this property enables executes without trapping,
++		 * and SDER reads back with SUNIDEN set.
 +		 */
 +		secure-reg-access;
 +	};
 +
 +	/*
-+	 * The A9 MPCore private peripheral region: SCU at offset 0 of it, the GIC
-+	 * cpu interface at 0x100 (already described under the gic node). The vendor
-+	 * kernel reaches the same block through REG_BASE_A9_PERI 0xF8A00000.
++	 * The A9 MPCore private peripheral region: SCU at offset 0 of it, the
++	 * GIC cpu interface at 0x100 (already described under the gic node).
++	 * The vendor kernel reaches the same block through REG_BASE_A9_PERI
++	 * 0xF8A00000.
 +	 */
 +	scu: scu@f8a00000 {
 +		compatible = "arm,cortex-a9-scu";
@@ -200,7 +179,13 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
 +	};
 +
 +	/*
-+	 * defaults apply.
++	 * The integrated L2C-310 at 0xf8a10000: CacheID 0x410000C9 (PL310
++	 * r3p2), CacheType 0x9e240240, AuxCtrl 0x00000000 -- every boot, vendor
++	 * and ours, leaves the controller disabled with only its clock up
++	 * (CRG20 bit 4 l2_clkoff_sys = 0). No interrupt is described because
++	 * the combi IRQ wiring is unknown and the l2x0 driver does not need
++	 * one; there is no word here to copy the aux settings from, so the
++	 * driver reset defaults apply.
 +	 */
 +	L2: cache-controller@f8a10000 {
 +		compatible = "arm,pl310-cache";
@@ -226,21 +211,25 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
 +		};
 +
 +		/*
-+		 * The vendor timer code: cell 2 (0xf8a29000) is the clocksource,
-+		 * cell 3 (+0x20) the clockevent, both on the shared "timer2/3"
-+		 * line (SPI 25); cells 4 and 6 are the vendor's per-CPU local
-+		 * timers and are not used here -- the per-CPU event this kernel
-+		 * takes is the Cortex-A9 private timer below.
++		 * The vendor timer code: cell 2 (0xf8a29000) is the
++		 * clocksource, cell 3 (+0x20) the clockevent, both on the
++		 * shared "timer2/3" line (SPI 25); cells 4 and 6 are the
++		 * vendor's per-CPU local timers and are not used here -- the
++		 * per-CPU event this kernel takes is the Cortex-A9 private
++		 * timer below.
 +		 */
 +		timer0: timer@f8a29000 {
 +			/*
-+			 * "arm,sp804" only, deliberately: this instance answers its registers -- it
-+			 * is the running clocksource (current_clocksource = arm,sp804) -- but its
-+			 * PrimeCell ID header reads eight zero words at 0xfe0..0xffc, so listing
-+			 * "arm,primecell" made the bus core create a device with id 00000000 that
-+			 * nothing can ever match. That orphan was the whole of the "deferred probe
-+			 * pending" line this node used to print; the driver here is the OF timer
-+			 * path, which never goes through the AMBA bus.
++			 * "arm,sp804" only, deliberately: this instance answers
++			 * its registers -- it is the running clocksource
++			 * (current_clocksource = arm,sp804) -- but its
++			 * PrimeCell ID header reads eight zero words at
++			 * 0xfe0..0xffc, so listing "arm,primecell" made the bus
++			 * core create a device with id 00000000 that nothing
++			 * can ever match. That orphan was the whole of the
++			 * "deferred probe pending" line this node used to
++			 * print; the driver here is the OF timer path, which
++			 * never goes through the AMBA bus.
 +			 */
 +			compatible = "arm,sp804";
 +			reg = <0xf8a29000 0x1000>;
@@ -252,17 +241,17 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
 +
 +		/*
 +		 * Per-CPU clock events, one SP804 channel each: cell 4 for cpu0
-+		 * and cell 6 for cpu1, with their own SPIs -- the vendor picks a
-+		 * core's channel as hi_timer[(cpu * 2) + 4] and its build for this
-+		 * chip has HAVE_SP804_LOCAL_TIMER=y with HAVE_ARM_LOCAL_TIMER
-+		 * unset (the vendor's kernel build).
-+		 * The Cortex-A9 private timer and global timer are unusable here:
-+		 * both keep the value written and never count (board-measured, and
-+		 * drivers/clocksource/timer-histb-smp.c has the numbers).
++		 * and cell 6 for cpu1, with their own SPIs -- the vendor picks
++		 * a core's channel as hi_timer[(cpu * 2) + 4] and its build for
++		 * this chip has HAVE_SP804_LOCAL_TIMER=y with
++		 * HAVE_ARM_LOCAL_TIMER unset (the vendor's kernel build). The
++		 * Cortex-A9 private timer and global timer are unusable here:
++		 * both keep the value written and never count (board-measured,
++		 * and drivers/clocksource/timer-histb-smp.c has the numbers).
 +		 *
-+		 * The channel rate equals the clocksource cell's, 24 MHz, measured
-+		 * by counting both down over the same window, so the same fixed
-+		 * crystal describes them.
++		 * The channel rate equals the clocksource cell's, 24 MHz,
++		 * measured by counting both down over the same window, so the
++		 * same fixed crystal describes them.
 +		 */
 +		smp_timer: timer@f8a2a000 {
 +			compatible = "hisilicon,hi3716cv200-smp-timer";
@@ -287,10 +276,10 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
 +
 +		/*
 +		 * The PMOC block's three PWM cells: one 32-bit register per
-+		 * cell, period in the low half and high-phase count in the
-+		 * high half, for CPU, core and GPU in that order. CRG50's
-+		 * pmc_cken gates the block and the board's boot chain keeps it
-+		 * raised, so no consumer claims it here.
++		 * cell, period in the low half and high-phase count in the high
++		 * half, for CPU, core and GPU in that order. CRG50's pmc_cken
++		 * gates the block and the board's boot chain keeps it raised,
++		 * so no consumer claims it here.
 +		 */
 +		pmoc: pwm@f8a23018 {
 +			compatible = "hisilicon,hi3716cv200-pwm";
@@ -310,11 +299,12 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
 +		dmac: dma-controller@f9870000 {
 +			compatible = "arm,pl080", "arm,primecell";
 +			/*
-+			 * The block reports 0x0a141080, which is bit for bit the ID
-+			 * the PL08x driver reserves for Samsung's PL080S variant:
-+			 * different channel configuration offset and 8-word list
-+			 * items, neither of which this has.  Declare the plain PL080
-+			 * ID, whose layout matches the register map here.
++			 * The block reports 0x0a141080, which is bit for bit
++			 * the ID the PL08x driver reserves for Samsung's PL080S
++			 * variant: different channel configuration offset and
++			 * 8-word list items, neither of which this has. Declare
++			 * the plain PL080 ID, whose layout matches the register
++			 * map here.
 +			 */
 +			arm,primecell-periphid = <0x00041080>;
 +			reg = <0xf9870000 0x10000>;
@@ -338,20 +328,22 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
 +		};
 +
 +		/*
-+		 * The board's own /proc/iomem registers four more PL011 instances
-+		 * (`uart:1` 0xf8006000, `uart:2..4` 0xf8b02000/3000/4000), each a 4 KiB
-+		 * window, so these are the vendor's addresses rather than a stride guess.
-+		 * uart:1 sits in the SYS_CTRL window at 0xf8006000, not next to the others.
++		 * The board's own /proc/iomem registers four more PL011
++		 * instances (`uart:1` 0xf8006000, `uart:2..4`
++		 * 0xf8b02000/3000/4000), each a 4 KiB window, so these are the
++		 * vendor's addresses rather than a stride guess. uart:1 sits in
++		 * the SYS_CTRL window at 0xf8006000, not next to the others.
 +		 *
 +		 * Interrupt numbers come from the vendor machine header's UART
 +		 * block (SPI 49..53); that header has been wrong for I2C, the
-+		 * SP804 timers and the MAC on this chip,
-+		 * but its UART0 entry is the one anchor the board confirms -- the console
-+		 * that works today is `GIC_SPI 49` and the vendor table counts it at ID 81.
-+		 * The remaining four are the contiguous rest of that block, and the board
-+		 * check that follows deliberately does not need them: PL011 requests the
-+		 * IRQ only when a port is opened, so the vendor's own /proc/interrupts
-+		 * lists just the console line and says nothing about the others.
++		 * SP804 timers and the MAC on this chip, but its UART0 entry is
++		 * the one anchor the board confirms -- the console that works
++		 * today is `GIC_SPI 49` and the vendor table counts it at
++		 * ID 81. The remaining four are the contiguous rest of that
++		 * block, and the board check that follows deliberately does not
++		 * need them: PL011 requests the IRQ only when a port is opened,
++		 * so the vendor's own /proc/interrupts lists just the console
++		 * line and says nothing about the others.
 +		 */
 +		uart1: serial@f8006000 {
 +			compatible = "arm,pl011", "arm,primecell";
@@ -394,34 +386,39 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
 +		};
 +
 +		/*
-+		 * The GPIO banks are genuine ARM PL061 PrimeCells, so the in-tree
-+		 * driver is the whole port -- no new code. Measured on the production
-+		 * system of this board: the first bank's ID header reads PIDR0..3 =
-+		 * 0x61 0x10 0x04 0x00 and CIDR0..3 = 0x0d 0xf0 0x05 0xb1, i.e. the
-+		 * periphid 0x00041061 that is the only entry in gpio-pl061.c's amba_id
-+		 * table (mask 0x000fffff), and the register face the vendor GPIO HAL
-+		 * uses (g_GpioRegAddr, with DIR 0x400, IS 0x404, IBE 0x408, IEV 0x40c,
-+		 * IE 0x410, RIS 0x414, MIS 0x418, IC 0x41c) is the PL061 map at the
-+		 * same offsets.
++		 * The GPIO banks are genuine ARM PL061 PrimeCells, so the
++		 * in-tree driver is the whole port -- no new code. Measured on
++		 * the production system of this board: the first bank's ID
++		 * header reads PIDR0..3 = 0x61 0x10 0x04 0x00 and CIDR0..3 =
++		 * 0x0d 0xf0 0x05 0xb1, i.e. the periphid 0x00041061 that is the
++		 * only entry in gpio-pl061.c's amba_id table (mask 0x000fffff),
++		 * and the register face the vendor GPIO HAL uses
++		 * (g_GpioRegAddr, with DIR 0x400, IS 0x404, IBE 0x408, IEV
++		 * 0x40c, IE 0x410, RIS 0x414, MIS 0x418, IC 0x41c) is the PL061
++		 * map at the same offsets.
 +		 *
-+		 * 18 banks of 8 lines, and the production /proc/interrupts names eighteen GPIO
-+		 * rows: hi_gpio00_irq to hi_gpio17_irq at INTID 140 to 157, so every bank has its
-+		 * own wired interrupt. On this board those numbers are GIC INTIDs -- the same table
-+		 * gives 81 for uart-pl011, which is what this kernel measures for that device -- so
-+		 * bank n is SPI 108 + n, which is why the bank at 0xf8004000 sits between
-+		 * 0xf8b24000 and 0xf8b26000 and carries number five. An earlier capture read only
-+		 * the first nine rows and was taken for the bank count; the full table refutes
-+		 * that, and the nine banks it seemed to leave unparented are wired exactly like the
-+		 * first nine.
++		 * 18 banks of 8 lines, and the production /proc/interrupts
++		 * names eighteen GPIO rows: hi_gpio00_irq to hi_gpio17_irq at
++		 * INTID 140 to 157, so every bank has its own wired interrupt.
++		 * On this board those numbers are GIC INTIDs -- the same table
++		 * gives 81 for uart-pl011, which is what this kernel measures
++		 * for that device -- so bank n is SPI 108 + n, which is why the
++		 * bank at 0xf8004000 sits between 0xf8b24000 and 0xf8b26000 and
++		 * carries number five. An earlier capture read only the first
++		 * nine rows and was taken for the bank count; the full table
++		 * refutes that, and the nine banks it seemed to leave
++		 * unparented are wired exactly like the first nine.
 +		 *
-+		 * What the production system leaves configured: every DIR reads 0x00000000 except
-+		 * 0xf8b24000 with bit 7 set and 0xf8b31000 with bit 4 set, i.e. two driven pins in
-+		 * the whole box. The always-on window's bank at 0xf8004000 is described like the
-+		 * rest: read under this kernel it answers PIDR0..3 = 61 10 04 00 (periphid
-+		 * 0x00041061, gpio-pl061.c's only id) and CIDR0..3 = 0d f0 05 b1, and the SDK names
-+		 * it REG_BASE_GPIO5 with MAX_GPIO_NUMS 18. An earlier probe that
-+		 * seemed to get no answer was the probe's problem: the data window and the ID page
-+		 * both read fine.
++		 * What the production system leaves configured: every DIR reads
++		 * 0x00000000 except 0xf8b24000 with bit 7 set and 0xf8b31000
++		 * with bit 4 set, i.e. two driven pins in the whole box. The
++		 * always-on window's bank at 0xf8004000 is described like the
++		 * rest: read under this kernel it answers PIDR0..3 = 61 10 04
++		 * 00 (periphid 0x00041061, gpio-pl061.c's only id) and CIDR0..3
++		 * = 0d f0 05 b1, and the SDK names it REG_BASE_GPIO5 with
++		 * MAX_GPIO_NUMS 18. An earlier probe that seemed to get no
++		 * answer was the probe's problem: the data window and the ID
++		 * page both read fine.
 +		 */
 +		gpio0: gpio@f8b20000 {
 +			compatible = "arm,pl061", "arm,primecell";
@@ -532,12 +529,14 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
 +		};
 +
 +		/*
-+		 * Those nine banks carry their interrupts now, from the same table: INTID 149 to
-+		 * 157 is SPI 117 to 125 in bank order. What the parentless experiment taught stays
-+		 * here, because it is why the driver change is right for any board that really does
++		 * Those nine banks carry their interrupts now, from the same
++		 * table: INTID 149 to 157 is SPI 117 to 125 in bank order. What
++		 * the parentless experiment taught stays here, because it is
++		 * why the driver change is right for any board that really does
 +		 * leave a bank unparented: gpio-pl061.c handed IRQ 0 to
-+		 * irq_set_chained_handler_and_data(), which warned once per such bank on every
-+		 * boot, so the driver now skips the whole irq side when adev->irq[0] is zero.
++		 * irq_set_chained_handler_and_data(), which warned once per
++		 * such bank on every boot, so the driver now skips the whole
++		 * irq side when adev->irq[0] is zero.
 +		 */
 +		gpio9: gpio@f8b29000 {
 +			compatible = "arm,pl061", "arm,primecell";
@@ -650,11 +649,12 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
 +		/*
 +		 * WDG0 and WDG1 are SP805-map blocks on the dedicated histb-wdt
 +		 * binding; the vendor s40_restart() uses WDG0 the same way.
-+		 * PERI_CRG94 (0x178) gates them: bits 0..3 are wdg0..3_cken, bits
-+		 * 4..7 the matching srst_req. Both bits of the pair belong to &crg's
-+		 * clk_wdt0 row: this driver consumes no reset control, so a `resets`
-+		 * cell here would leave the dog held in reset with nobody to release
-+		 * it, and a dog in reset does not count (see crg-hi3716cv200.c).
++		 * PERI_CRG94 (0x178) gates them: bits 0..3 are wdg0..3_cken,
++		 * bits 4..7 the matching srst_req. Both bits of the pair belong
++		 * to &crg's clk_wdt0 row: this driver consumes no reset
++		 * control, so a `resets` cell here would leave the dog held in
++		 * reset with nobody to release it, and a dog in reset does not
++		 * count (see crg-hi3716cv200.c).
 +		 */
 +		wdt0: watchdog@f8a2c000 {
 +			compatible = "hisilicon,hi3716cv200-wdt", "hisilicon,histb-wdt";
@@ -666,18 +666,18 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
 +		};
 +
 +		/*
-+		 * All three numbers come from the cv200 build of the vendor AIAO
-+		 * HAL: AIAO_CBB_REGBASE 0xf8cd0000 with AIAO_CBB_REGBANDSIZE 0x10000,
-+		 * AIAO_IRQ_NUM (84 + 32) -- which is what the board's own
-+		 * /proc/interrupts shows for hi_aiao -- and CRG70 = 0x0118.
-+		 * The block is gated by CRG70[0] and reset by CRG70[4].
-+		 */
-+
-+		/*
-+		 * Same IP and same window as the mv100 adapters, so the upstream
-+		 * hix5hd2 bus driver drives them. Interrupt numbers are read off
-+		 * the board's own vendor Android /proc/interrupts (hi_i2c0..3 =
-+		 * 70..73), which the console uart (81 = GIC_SPI 49) cross-checks.
++		 * All three numbers come from the cv200 build of the vendor
++		 * AIAO HAL: AIAO_CBB_REGBASE 0xf8cd0000 with
++		 * AIAO_CBB_REGBANDSIZE 0x10000, AIAO_IRQ_NUM (84 + 32) -- which
++		 * is what the board's own /proc/interrupts shows for hi_aiao --
++		 * and CRG70 = 0x0118. The block is gated by CRG70[0] and reset
++		 * by CRG70[4].
++		 *
++		 * Same IP and same window as the mv100 adapters, so the
++		 * upstream hix5hd2 bus driver drives them. Interrupt numbers
++		 * are read off the board's own vendor Android /proc/interrupts
++		 * (hi_i2c0..3 = 70..73), which the console uart (81 =
++		 * GIC_SPI 49) cross-checks.
 +		 */
 +		i2c0: i2c@f8b10000 {
 +			compatible = "hisilicon,hix5hd2-i2c";
@@ -720,14 +720,15 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
 +		};
 +
 +		/*
-+		 * The fifth adapter, which this chip's vendor header names I2C ADC:
-+		 * that header gives CHIP_TYPE_hi3716cv200 I2C4_PHY_ADDR 0xF8B16000
-+		 * with I2C4_IRQ (32 + 43), i.e. INTID 75 -- the same ID the vendor
-+		 * system's own /proc/interrupts row carries. CRG27 gates it with the
-+		 * bit 20/21 pair already modelled as HI3716CV200_I2C4_CLK. The QAM
-+		 * adapter at 0xF8B17000 (INTID 76) is marked "not used" in that header,
-+		 * so it stays out of the description until something on this board
-+		 * asks for it.
++		 * The fifth adapter, which this chip's vendor header names I2C
++		 * ADC: that header gives CHIP_TYPE_hi3716cv200 I2C4_PHY_ADDR
++		 * 0xF8B16000 with I2C4_IRQ (32 + 43), i.e. INTID 75 -- the same
++		 * ID the vendor system's own /proc/interrupts row carries.
++		 * CRG27 gates it with the bit 20/21 pair already modelled as
++		 * HI3716CV200_I2C4_CLK. The QAM adapter at 0xF8B17000
++		 * (INTID 76) is marked "not used" in that header, so it stays
++		 * out of the description until something on this board asks for
++		 * it.
 +		 */
 +		i2c4: i2c@f8b16000 {
 +			compatible = "hisilicon,hix5hd2-i2c";
@@ -740,12 +741,14 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
 +		};
 +
 +		/*
-+		 * The sixth adapter this chip has and the production system registers: the SDK
-+		 * calls it QAMI2C (the vendor I2C header gives 0xF8B17000 and the
-+		 * IRQ 32+44), and its /proc/interrupts row is hi_i2c5 at INTID 76, so SPI 44.
-+		 * Its clock gate is CRG27 bit 0 with the reset at bit 1 -- the family's sixth
-+		 * slot (drivers/clk/hisilicon/clk-hix5hd2.c:124) and the one pair the boot hands
-+		 * over held in reset along with the other five. Nothing is known to hang off
++		 * The sixth adapter this chip has and the production system
++		 * registers: the SDK calls it QAMI2C (the vendor I2C header
++		 * gives 0xF8B17000 and the IRQ 32+44), and its /proc/interrupts
++		 * row is hi_i2c5 at INTID 76, so SPI 44. Its clock gate is
++		 * CRG27 bit 0 with the reset at bit 1 -- the family's sixth
++		 * slot (drivers/clk/hisilicon/clk-hix5hd2.c:124) and the one
++		 * pair the boot hands over held in reset along with the other
++		 * five. Nothing is known to hang off
 +		 */
 +		i2c5: i2c@f8b17000 {
 +			compatible = "hisilicon,hix5hd2-i2c";
@@ -759,16 +762,18 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
 +
 +		/*
 +		 * The two SSPs are Primecell PL022: the vendor register list is
-+		 * CR0/CR1/DR/SR/CPSR/IMSC/RIS/MIS/ICR plus the two FIFO thresholds at
-+		 * 0x28/0x2c, and the bases are SPI0 0xf8b1a000 with SPI1 0xf8007000
-+		 * for this chip -- the other branch of that #ifdef is the cv100/cv200_a
-+		 * pair at 0xf8b1b000. The interrupts are the vendor's SPI0_IRQ (32+45)
-+		 * and SPI1_IRQ (32+46), which are already GIC INTIDs, so they are
-+		 * SPI 45 and 46 here.
++		 * CR0/CR1/DR/SR/CPSR/IMSC/RIS/MIS/ICR plus the two FIFO
++		 * thresholds at 0x28/0x2c, and the bases are SPI0 0xf8b1a000
++		 * with SPI1 0xf8007000 for this chip -- the other branch of
++		 * that #ifdef is the cv100/cv200_a pair at 0xf8b1b000. The
++		 * interrupts are the vendor's SPI0_IRQ (32+45) and SPI1_IRQ
++		 * (32+46), which are already GIC INTIDs, so they are SPI 45 and
++		 * 46 here.
 +		 *
-+		 * The same clock id feeds both names because CRG28 has one gate per
-+		 * port and no separate APB gate: sspclk is what the driver asks for and
-+		 * apb_pclk is the binding's second name for the same access.
++		 * The same clock id feeds both names because CRG28 has one gate
++		 * per port and no separate APB gate: sspclk is what the driver
++		 * asks for and apb_pclk is the binding's second name for the
++		 * same access.
 +		 *
 +		 */
 +		ssp0: spi@f8b1a000 {
@@ -795,22 +800,23 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
 +
 +		/*
 +		 * The IR receiver block is the same IP as the one the in-tree
-+		 * ir-hix5hd2 driver already drives: IR_IO_BASE 0xf8001000 with ENABLE
-+		 * 0x00, CONFIG 0x04, BUSY 0x1c, INTM 0x28, INTS 0x2c, INTC 0x30, START
-+		 * 0x34, and the value this board's own boot left in CONFIG --
-+		 * 0x3e801f0b, read
-+		 * through /dev/mem -- puts 0x3e80 in the symbol-width field the driver
-+		 * writes. Its interrupt is ID 79 in the vendor /proc/interrupts
++		 * ir-hix5hd2 driver already drives: IR_IO_BASE 0xf8001000 with
++		 * ENABLE 0x00, CONFIG 0x04, BUSY 0x1c, INTM 0x28, INTS 0x2c,
++		 * INTC 0x30, START 0x34, and the value this board's own boot
++		 * left in CONFIG -- 0x3e801f0b, read through /dev/mem -- puts
++		 * 0x3e80 in the symbol-width field the driver writes. Its
++		 * interrupt is ID 79 in the vendor /proc/interrupts
 +		 * (`hi_ir_std_irq`), i.e. GIC_SPI 47.
 +		 *
 +		 * The gate is *not* in the CRG: it is SYS_CTRL 0xf8000048 bit 4
-+		 * (enable) / bit 5 (reset), which is where the driver's hix5hd2_data
-+		 * clk_reg points and what this board reads as 0x00011111 (bit 4 set,
-+		 * bit 5 clear = running) before anything binds. No cv200 clock provider
-+		 * models that window yet, so the driver reaches it the way it was
-+		 * written for hix5hd2, through the syscon; `clocks` then only carries
-+		 * the 24 MHz reference the sample-time arithmetic divides by, and the
-+		 * vendor's own default freq index is 23 = 24 MHz - 1.
++		 * (enable) / bit 5 (reset), which is where the driver's
++		 * hix5hd2_data clk_reg points and what this board reads as
++		 * 0x00011111 (bit 4 set, bit 5 clear = running) before anything
++		 * binds. No cv200 clock provider models that window yet, so the
++		 * driver reaches it the way it was written for hix5hd2, through
++		 * the syscon; `clocks` then only carries the 24 MHz reference
++		 * the sample-time arithmetic divides by, and the vendor's own
++		 * default freq index is 23 = 24 MHz - 1.
 +		 */
 +		ir: ir@f8001000 {
 +			compatible = "hisilicon,hi3716cv200-ir";
@@ -821,11 +827,11 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
 +		};
 +
 +		/*
-+		 * The vendor cipher header names this window REG_RNG_BASE_ADDR and
-+		 * puts NUMBER at +4 and STAT at +8, which is histb-rng's
-+		 * RNG_CTRL/RNG_NUMBER/RNG_STAT layout, so the in-tree
-+		 * driver is the whole port. It takes no clock: CRG49[0] sha_cken feeds this
-+		 * block and the CRG driver raises that gate itself.
++		 * The vendor cipher header names this window REG_RNG_BASE_ADDR
++		 * and puts NUMBER at +4 and STAT at +8, which is histb-rng's
++		 * RNG_CTRL/RNG_NUMBER/RNG_STAT layout, so the in-tree driver is
++		 * the whole port. It takes no clock: CRG49[0] sha_cken feeds
++		 * this block and the CRG driver raises that gate itself.
 +		 */
 +		rng: rng@f8005000 {
 +			compatible = "hisilicon,histb-rng";
@@ -834,8 +840,8 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
 +
 +		/*
 +		 * The three USB2 PHYs, one control word each in PERI and two
-+		 * reset request cells each in CRG47. Measured on this board:
-+		 * a port whose PHY keeps its power-down bit set enumerates
++		 * reset request cells each in CRG47. Measured on this board: a
++		 * port whose PHY keeps its power-down bit set enumerates
 +		 * nothing, and the EHCI takes a port only once that PHY is out
 +		 * of its test reset.
 +		 */
@@ -865,21 +871,23 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
 +		};
 +
 +		/*
-+		 * USB2 host: two windows for one physical port set, which is how the
-+		 * generic host drivers expect it -- EHCI takes high-speed, OHCI the
-+		 * full/low-speed side. Both addresses are the vendor system's own
-+		 * claims (`hiusb-ehci.0` 0xf9890000, `hiusb-ohci.0` 0xf9880000 in its
-+		 * /proc/iomem, each one a 64 KiB window), and the interrupt IDs 98/99
-+		 * in its /proc/interrupts
-+		 * (`ehci_hcd:usb1`, `ohci_hcd:usb2`) are SPI 66/67 under the rule the
-+		 * console uart, aiao and the MAC already confirm here.
++		 * USB2 host: two windows for one physical port set, which is
++		 * how the generic host drivers expect it -- EHCI takes
++		 * high-speed, OHCI the full/low-speed side. Both addresses are
++		 * the vendor system's own claims (`hiusb-ehci.0` 0xf9890000,
++		 * `hiusb-ohci.0` 0xf9880000 in its /proc/iomem, each one a 64
++		 * KiB window), and the interrupt IDs 98/99 in its
++		 * /proc/interrupts (`ehci_hcd:usb1`, `ohci_hcd:usb2`) are SPI
++		 * 66/67 under the rule the console uart, aiao and the MAC
++		 * already confirm here.
 +		 *
-+		 * The clock handles are what keep the probe honest rather than what
-+		 * turns the block on -- CRG46/CRG47 are raised by the clock provider
-+		 * itself -- but naming them means the host drivers cannot bind before
-+		 * the CRG has probed. The phys are the port group's three PHYs, in
-+		 * roothub port order; the USB core brings each one up before the
-+		 * host that names it runs its ports.
++		 * The clock handles are what keep the probe honest rather than
++		 * what turns the block on -- CRG46/CRG47 are raised by the
++		 * clock provider itself -- but naming them means the host
++		 * drivers cannot bind before the CRG has probed. The phys are
++		 * the port group's three PHYs, in roothub port order; the USB
++		 * core brings each one up before the host that names it runs
++		 * its ports.
 +		 */
 +		usb2: usb@f9890000 {
 +			compatible = "generic-ehci";
@@ -902,6 +910,10 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
 +		};
 +
 +		/*
++		 * The USB2 device controller. The block is a Synopsys DWC2
++		 * core: dwc2 binds to it, reads the endpoint count, the fifo
++		 * split and the SPRAM depth out of the hardware and registers a
++		 * UDC.
 +		 */
 +		usb4: usb@f98c0000 {
 +			compatible = "snps,dwc2";
@@ -941,12 +953,13 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
 +		};
 +
 +		/*
-+		 * SATA: the vendor system claims `ahci.0` at 0xf9900000 with a 64 KiB
-+		 * window and its `ahci` interrupt at ID 102, i.e. GIC_SPI 70. The
-+		 * in-tree ahci_platform driver carries the Hisi case by name, so the
-+		 * compatible is the one upstream already understands. Note the number
-+		 * trap: 70 here is an SPI *index* (INTID 102), while the I2C adapters
-+		 * above sit at INTIDs 70..73 -- different columns, no overlap.
++		 * SATA: the vendor system claims `ahci.0` at 0xf9900000 with a
++		 * 64 KiB window and its `ahci` interrupt at ID 102, i.e.
++		 * GIC_SPI 70. The in-tree ahci_platform driver carries the Hisi
++		 * case by name, so the compatible is the one upstream already
++		 * understands. Note the number trap: 70 here is an SPI *index*
++		 * (INTID 102), while the I2C adapters above sit at INTIDs
++		 * 70..73 -- different columns, no overlap.
 +		 */
 +		sata: sata@f9900000 {
 +			compatible = "hisilicon,hisi-ahci";
@@ -959,14 +972,15 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
 +		};
 +
 +		/*
-+		 * NAND: the hinfc610 block the box roots itself on. Two windows because
-+		 * the controller separates its register file from the byte window the
-+		 * command, address and status bytes travel through -- the vendor driver
-+		 * ioremaps the second one straight into the chip's IO_ADDR_R (the
-+		 * node's own `reg` pair in the vendor tree is the same two ranges).
-+		 * The ECC pair is what the running vendor system reports: CON reads
-+		 * 0x383 with ECCTYPE 1, which this block's table calls 8 bits per
-+		 * 1024-byte step, over a 2 KiB page.
++		 * NAND: the hinfc610 block the box roots itself on. Two windows
++		 * because the controller separates its register file from the
++		 * byte window the command, address and status bytes travel
++		 * through -- the vendor driver ioremaps the second one straight
++		 * into the chip's IO_ADDR_R (the node's own `reg` pair in the
++		 * vendor tree is the same two ranges). The ECC pair is what the
++		 * running vendor system reports: CON reads 0x383 with ECCTYPE
++		 * 1, which this block's table calls 8 bits per 1024-byte step,
++		 * over a 2 KiB page.
 +		 */
 +		nandc: nand-controller@f9810000 {
 +			compatible = "hisilicon,hi3716cv200-nand-controller";
@@ -1000,13 +1014,14 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
 +			max-frequency = <50000000>;
 +			cap-sd-highspeed;
 +			/*
-+			 * broken-cd, not non-removable: a card sits in the slot while
-+			 * dw_mci_get_cd() -- !(CDETECT & BIT(0)), dw_mmc.c:897 -- keeps
-+			 * answering "absent", so the core would never even
-+			 * try to initialise it. The detect line is therefore not usable, which is
-+			 * exactly what this property means, and polling on a slot a human can
-+			 * empty is the honest description; non-removable would instead claim the
-+			 * card can never leave.
++			 * broken-cd, not non-removable: a card sits in the slot
++			 * while dw_mci_get_cd() -- !(CDETECT & BIT(0)),
++			 * dw_mmc.c:897 -- keeps answering "absent", so the core
++			 * would never even try to initialise it. The detect
++			 * line is therefore not usable, which is exactly what
++			 * this property means, and polling on a slot a human
++			 * can empty is the honest description; non-removable
++			 * would instead claim the card can never leave.
 +			 */
 +			broken-cd;
 +			status = "okay";
@@ -1023,37 +1038,61 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
 +			max-frequency = <50000000>;
 +			cap-mmc-highspeed;
 +			/*
-+			 */
-+			/*
-+			 * The rail word (0xf8a2011c) reads 0x60, the vendor SDIO
-+			 * driver's 3.3 V setting, and nothing here writes 0x20 for
-+			 * 1.8 V, so the host stays on 3.3 V signalling.
++			 * No non-removable: dw_mci_get_cd() returns !(CDETECT &
++			 * BIT(0)) (dw_mmc.c:897), the databook polarity, so a
++			 * pulled-high unconnected detect reads "absent" and
++			 * forcing the host to claim a card would only end every
++			 * rescan in CMD_DONE|RTO.
++			 *
++			 * The rail word (0xf8a2011c) reads 0x60, the vendor
++			 * SDIO driver's 3.3 V setting, and nothing here writes
++			 * 0x20 for 1.8 V, so the host stays on 3.3 V
++			 * signalling.
 +			 */
 +			no-1-8-v;
 +			/*
-+			 *
++			 * Left disabled. The production system's /proc/mtd
++			 * names `block2mtd: /dev/block/mmcblk0p3`, but that
++			 * line is an artifact of that image's own init -- its
++			 * /proc/cmdline has no block2mtd= -- and the same
++			 * system's boot log reports no device on this host with
++			 * both hi_mci interrupt rows at zero. Enabling it would
++			 * add a stream of command timeouts to every boot for no
++			 * device.
 +			 */
 +			status = "disabled";
 +		};
 +
 +		/*
-+		 * Port 1 of the gigabit switch fabric, the one wired to the Hi3620 side
-+		 * of this board (the vendor fastboot tftp path, and the vendor Linux
-+		 * hix5hd2_gmac driver: STATION_ADDR_LOW 0x0, MAC_DUPLEX_HALF_CTRL 0x8,
-+		 * PORT_MODE 0x40, PORT_EN 0x44, REC_FILT_CONTROL 0x64, RX_FQ_* 0x500+
-+		 * match the vendor fastboot's MAC register list one for one, so no
-+		 * new driver is needed. The interrupt is the gmac line the vendor
-+		 * system's own /proc/interrupts reports (103 for gmac0, 104 for gmac1:
-+		 * The vendor machine header is not usable as a
-+		 * table for this chip -- it puts INTNR_ETH at 32 + 51 = 83 and gives
-+		 * I2C2/I2C3 the same numbers as I2C0/I2C1.
-+		 */
-+		/*
++		 * The two MACs of the gigabit switch fabric: port 1 is the one
++		 * wired to the Hi3620 side of this board (the vendor fastboot
++		 * tftp path, and the vendor Linux eth1). Same register map as
++		 * the upstream hix5hd2_gmac driver: STATION_ADDR_LOW 0x0,
++		 * MAC_DUPLEX_HALF_CTRL 0x8, PORT_MODE 0x40, PORT_EN 0x44,
++		 * REC_FILT_CONTROL 0x64, RX_FQ_* 0x500+ match the vendor
++		 * fastboot's MAC register list one for one, so no new driver is
++		 * needed. The interrupt is the gmac line the vendor system's
++		 * own /proc/interrupts reports, 103 for gmac0 and 104 for
++		 * gmac1, i.e. SPI 71/72. The vendor machine header is not
++		 * usable as a table for this chip -- it puts INTNR_ETH at 32 +
++		 * 51 = 83 and gives I2C2/I2C3 the same numbers as I2C0/I2C1.
++		 *
++		 * Port 0 is where the PHY actually hangs: a single-command MDIO
++		 * read of address 1 register 2 issued to 0xf98403c0 answers at
++		 * 0xf98403c4 (0x0004, past the 16-bit shift the controller
++		 * applies), while the identical transaction on port 1
++		 * (0xf98413c0/0xf98413c4) reads back 0xFFFF. START (bit 20)
++		 * self-clears on both, so one bus has a device and the other
++		 * does not. PORT_MODE here reads 1 = PORT_MOD_100M_MII, what
++		 * the bootloader left for this port.
 +		 */
 +		gmac0: ethernet@f9840000 {
 +			compatible = "hisilicon,hi3716cv200-gmac",
 +				     "hisilicon,hisi-gmac-v1";
 +			/*
++			 * Disabled: the device at address 1 reads an all-zero
++			 * ID and the port stays link-down, and this board's
++			 * route to the Hi3620 is the other port.
 +			 */
 +			status = "disabled";
 +			reg = <0xf9840000 0x1000>, <0xf984300c 0x4>;
@@ -1077,43 +1116,54 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
 +			compatible = "hisilicon,hi3716cv200-gmac",
 +				     "hisilicon,hisi-gmac-v1";
 +			/*
-+			 * The MAC register block and the external interface control
-+			 * register the driver writes port speed/duplex into: for this
-+			 * port that word is HIGMAC_MACIF1_CTRL (the vendor fastboot's
-+			 * register list: index 1 writes MACIF1 at 0xF9843010).
++			 * The MAC register block and the external interface
++			 * control register the driver writes port speed/duplex
++			 * into: for this port that word is HIGMAC_MACIF1_CTRL
++			 * (the vendor fastboot's register list: index 1 writes
++			 * MACIF1 at 0xF9843010).
 +			 */
 +			reg = <0xf9841000 0x1000>, <0xf9843010 0x4>;
 +			/*
-+			 * GIC interrupt ID 104. Taken from the vendor system's own
-+			 * boot log, where uart-pl011 is 81 -- the value my kernel
-+			 * measures for the same device -- so that table is in interrupt
-+			 * IDs, not Linux virtual numbers): gmac0 is 103, gmac1 is 104.
-+			 * The vendor machine header's single INTNR_ETH = 32 + 51 is
-+			 * wrong the same way its I2C entries were.
++			 * GIC interrupt ID 104, taken from the vendor system's
++			 * own boot log, where uart-pl011 is 81 -- the value
++			 * this kernel measures for the same device -- so that
++			 * table is in interrupt IDs, not Linux virtual numbers.
++			 * The vendor machine header's single INTNR_ETH = 32 +
++			 * 51 is wrong the same way its I2C entries were.
 +			 */
 +			interrupts = <GIC_SPI 72 IRQ_TYPE_LEVEL_HIGH>;
 +			clocks = <&crg HI3716CV200_GMAC1_CLK>;
 +			clock-names = "mac_core";
 +			/*
++			 * CRG51 bit 11 is gsf_mac1_srst_req, so it is the
++			 * interface reset and not the core one. The port reset
++			 * is bit 9 (gsf_p1_srst_req) and stays unowned: holding
++			 * that pair across a reopen stopped both directions on
++			 * this board.
 +			 */
 +			resets = <&crg 0xcc 11>;
 +			reset-names = "mac_ifc";
-+			/* the MAC the fastboot programs into SA_LOW/SA_HIGH for this port */
++			/*
++			 * the MAC the fastboot programs into SA_LOW/SA_HIGH for
++			 * this port
++			 */
 +			local-mac-address = [00 07 83 02 1a 29];
 +			/*
 +			 * No source available here describes the delays on this
-+			 * PCB, so the port keeps plain rgmii: no tx or rx offset, no id.
++			 * PCB, so the port keeps plain rgmii: no tx or rx
++			 * offset, no id.
 +			 */
 +			phy-mode = "rgmii";
 +			#address-cells = <1>;
 +			#size-cells = <0>;
 +
 +			/*
-+			 * Measured: a single-command MDIO read of address 1 on this
-+			 * port's bus (0xf98413c0/0xf98413c4) returns nothing while the
-+			 * other port's bus has a device, yet the fastboot moves traffic
-+			 * here -- the peer is the Hi3620's own MAC, so the link is
-+			 * declared rather than negotiated.
++			 * Measured: a single-command MDIO read of address 1 on
++			 * this port's bus (0xf98413c0/0xf98413c4) returns
++			 * nothing while the other port's bus has a device, yet
++			 * the fastboot moves traffic here -- the peer is the
++			 * Hi3620's own MAC, so the link is declared rather than
++			 * negotiated.
 +			 */
 +			fixed-link {
 +				speed = <1000>;
@@ -1123,16 +1173,17 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
 +		};
 +
 +		/*
-+		 * Mali-400 MP4. The sub-block layout inside this one 64 KB window is
-+		 * what lima's mali400 column already describes (gp 0x0, l2_cache0 0x1000,
-+		 * pmu 0x2000, gpmmu 0x3000, ppmmu0..3 0x4000..0x7000, pp0..pp3
-+		 * 0x8000/0xa000/0xc000/0xe000 -- lima_device.c:52-66), and the vendor
-+		 * system's iomem table for this board lists the same ranges, so no
-+		 * per-SoC table entry is needed. Every interrupt source of the GPU is
-+		 * wired to a single GIC line -- the vendor's own /proc/interrupts has one
-+		 * row, "126: ... Mali_GP_MMU, Mali_GP, Mali_PP0_MMU, ..." -- so the same
-+		 * interrupt is named repeatedly; lima requests each of them with
-+		 * IRQF_SHARED, which makes that legal.
++		 * Mali-400 MP4. The sub-block layout inside this one 64 KB
++		 * window is what lima's mali400 column already describes (gp
++		 * 0x0, l2_cache0 0x1000, pmu 0x2000, gpmmu 0x3000, ppmmu0..3
++		 * 0x4000..0x7000, pp0..pp3 0x8000/0xa000/0xc000/0xe000 --
++		 * lima_device.c:52-66), and the vendor system's iomem table for
++		 * this board lists the same ranges, so no per-SoC table entry
++		 * is needed. Every interrupt source of the GPU is wired to a
++		 * single GIC line -- the vendor's own /proc/interrupts has one
++		 * row, "126: ... Mali_GP_MMU, Mali_GP, Mali_PP0_MMU, ..." -- so
++		 * the same interrupt is named repeatedly; lima requests each of
++		 * them with IRQF_SHARED, which makes that legal.
 +		 */
 +		gpu: gpu@f8c00000 {
 +			compatible = "hisilicon,hi3716cv200-mali", "arm,mali-400";
@@ -1180,13 +1231,14 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
 +		};
 +
 +		/*
-+		 * The video decoder. Same block generation as the Hi3798MV100's as
-+		 * far as this kernel programs it: the vendor's firmware for this part
-+		 * puts the VDM at 0xf8c30000 and the SCD at 0xf8c3c000 and gives the
-+		 * doorbell interrupt as SPI 95 (the vendor firmware's build config,
-+		 * byte-identical to the Hi3798MV100's). The VDM window is sized to
-+		 * reach the syntax-error record at 0x1014. HEVC is not in this
-+		 * part's codec list, unlike the Hi3798MV100's.
++		 * The video decoder. Same block generation as the Hi3798MV100's
++		 * as far as this kernel programs it: the vendor's firmware for
++		 * this part puts the VDM at 0xf8c30000 and the SCD at
++		 * 0xf8c3c000 and gives the doorbell interrupt as SPI 95 (the
++		 * vendor firmware's build config, byte-identical to the
++		 * Hi3798MV100's). The VDM window is sized to reach the
++		 * syntax-error record at 0x1014. HEVC is not in this part's
++		 * codec list, unlike the Hi3798MV100's.
 +		 */
 +		vdec: video-codec@f8c30000 {
 +			compatible = "hisilicon,hi3716cv200-vdec";
@@ -1201,12 +1253,13 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
 +		};
 +
 +		/*
-+		 * The video encoder, present on silicon: read back at fastboot, the
-+		 * window answers and 0xf8c800fc gives 0x56325238, the revision string
-+		 * "V2R8" -- the r008 register file the vendor's own build selects for
-+		 * this part (the vendor encoder driver's build, which also gives the
-+		 * base here and SPI 101). No board config in the SDK enables it, so
-+		 * nothing has ever decoded through it.
++		 * The video encoder, present on silicon: read back at fastboot,
++		 * the window answers and 0xf8c800fc gives 0x56325238, the
++		 * revision string "V2R8" -- the r008 register file the vendor's
++		 * own build selects for this part (the vendor encoder driver's
++		 * build, which also gives the base here and SPI 101). No board
++		 * config in the SDK enables it, so nothing has ever decoded
++		 * through it.
 +		 */
 +		venc: video-encoder@f8c80000 {
 +			compatible = "hisilicon,hi3716cv200-venc";
@@ -1229,22 +1282,21 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
 +		};
 +
 +		/*
-+		 * The vendor HDMI glue polls HPD
-+		 */
-+		/*
-+		 * The output channel (vdp_v1_0 "DHD0"). Its register file is the VDP
-+		 * block: the channel's own window starts at base + 0xc000 and the
-+		 * whole block, graphics layers included, fits in one 64 KiB page
-+		 * (HDATE_VERSION sits at +0xf000 and reads a date code on the board).
-+		 * The interrupt is the vendor's own number for this block, INTID 122,
-+		 * taken from the running vendor system's /proc/interrupts rather than
-+		 * from the vendor machine header, which disagrees with the board in
-+		 * three places.
++		 * The output channel (vdp_v1_0 "DHD0"). Its register file is
++		 * the VDP block: the channel's own window starts at base +
++		 * 0xc000 and the whole block, graphics layers included, fits in
++		 * one 64 KiB page (HDATE_VERSION sits at +0xf000 and reads a
++		 * date code on the board). The interrupt is the vendor's own
++		 * number for this block, INTID 122, taken from the running
++		 * vendor system's /proc/interrupts rather than from the vendor
++		 * machine header, which disagrees with the board in three
++		 * places.
 +		 *
-+		 * pix is the HD channel clock (CRG10/CRG11's word pair as the vendor's
-+		 * mode table pairs it with a pixel rate), vo is the rest of CRG54's
-+		 * display gates; the driver enables both before it pulses vou_srst_req,
-+		 * because a reset request only reaches the block while it is clocked.
++		 * pix is the HD channel clock (CRG10/CRG11's word pair as the
++		 * vendor's mode table pairs it with a pixel rate), vo is the
++		 * rest of CRG54's display gates; the driver enables both before
++		 * it pulses vou_srst_req, because a reset request only reaches
++		 * the block while it is clocked.
 +		 */
 +		vdp: display@f8cc0000 {
 +			compatible = "hisilicon,hi3716cv200-vdp";
@@ -1269,6 +1321,14 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
 +			};
 +		};
 +
++		/*
++		 * The SiI9134 core behind the flattened window: DEV_ID reads
++		 * 0x9334 at 0xf8ce0008, i.e. byte offset 4 * register number.
++		 * The reset bits are the ones the mv100 node uses: CRG67[9]
++		 * hdmitx_ctrl_srst_req, CRG67[8] hdmitx_ctrl_bus_srst_req and
++		 * CRG68[4] hdmitx_phy_srst_req. The transmitter also exports
++		 * the HDMI audio codec DAI.
++		 */
 +		hdmi: hdmi@f8ce0000 {
 +			compatible = "hisilicon,hi3716cv200-hdmi";
 +			reg = <0xf8ce0000 0x10000>;
@@ -1319,6 +1379,10 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
 +	};
 +
 +	/*
++	 * The AIAO card. The playback link's I2S master is the AIAO transmit
++	 * port and its codec is the transmitter's DAI, the way the vendor
++	 * routes HDMI audio; the capture links tap their own transmit streams
++	 * back in, which is why the card is not a simple-audio-card.
 +	 */
 +	sound {
 +		compatible = "hisilicon,hi3716cv200-aiao-card";
@@ -1351,6 +1415,8 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
 +		};
 +
 +		/*
++		 * The tap of the line the DAC listens to, so the transmit side
++		 * of that link has a reader on the same board.
 +		 */
 +		dac-capture {
 +			cpu {

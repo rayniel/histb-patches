@@ -1,4 +1,4 @@
-From 62856dd40c742314744a37bc2f05a02cb1e91351 Mon Sep 17 00:00:00 2001
+From fce403a254ecc62f4ef03059f70622ac953ee1b4 Mon Sep 17 00:00:00 2001
 From: David Yang <mmyangfl@gmail.com>
 Date: Tue, 3 Nov 2026 14:41:30 +0800
 Subject: [PATCH 3/3] media: histb-venc: add the V500 encoder backend
@@ -12,22 +12,16 @@ V4L2 session.
 Signed-off-by: David Yang <mmyangfl@gmail.com>
 ---
  .../platform/hisilicon/histb-venc/Kconfig     |   21 +-
- .../platform/hisilicon/histb-venc/Makefile    |    5 +
+ .../platform/hisilicon/histb-venc/Makefile    |    4 +
  .../hisilicon/histb-venc/histb-venc.h         |    3 +
  .../hisilicon/histb-venc/histb_venc_core.c    |    2 +
  .../hisilicon/histb-venc/histb_venc_v5.h      |  326 ++++
  .../histb-venc/histb_venc_v5_bitstream.c      |  676 +++++++
- .../hisilicon/histb-venc/histb_venc_v5_drv.c  |  149 ++
- .../hisilicon/histb-venc/histb_venc_v5_hw.c   |  738 +++++++
+ .../hisilicon/histb-venc/histb_venc_v5_drv.c  |  148 ++
+ .../hisilicon/histb-venc/histb_venc_v5_hw.c   |  737 +++++++
  .../hisilicon/histb-venc/histb_venc_v5_regs.h |  121 ++
- .../hisilicon/histb-venc/histb_venc_v5_v4l2.c | 1700 +++++++++++++++++
- 10 files changed, 3734 insertions(+), 7 deletions(-)
- create mode 100644 drivers/media/platform/hisilicon/histb-venc/histb_venc_v5.h
- create mode 100644 drivers/media/platform/hisilicon/histb-venc/histb_venc_v5_bitstream.c
- create mode 100644 drivers/media/platform/hisilicon/histb-venc/histb_venc_v5_drv.c
- create mode 100644 drivers/media/platform/hisilicon/histb-venc/histb_venc_v5_hw.c
- create mode 100644 drivers/media/platform/hisilicon/histb-venc/histb_venc_v5_regs.h
- create mode 100644 drivers/media/platform/hisilicon/histb-venc/histb_venc_v5_v4l2.c
+ .../hisilicon/histb-venc/histb_venc_v5_v4l2.c | 1699 +++++++++++++++++
+ 10 files changed, 3730 insertions(+), 7 deletions(-)
 
 --- a/drivers/media/platform/hisilicon/histb-venc/Kconfig
 +++ b/drivers/media/platform/hisilicon/histb-venc/Kconfig
@@ -62,10 +56,10 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
  	  called histb-venc.
 --- a/drivers/media/platform/hisilicon/histb-venc/Makefile
 +++ b/drivers/media/platform/hisilicon/histb-venc/Makefile
-@@ -1,4 +1,9 @@
+@@ -1,5 +1,9 @@
  # SPDX-License-Identifier: GPL-2.0-or-later
-+obj-$(CONFIG_VIDEO_HISTB_VENC) += histb-venc.o
- 
+ obj-$(CONFIG_VIDEO_HISTB_VENC) += histb-venc.o
+
  histb-venc-y += histb_venc_core.o
  histb-venc-y += histb_venc_v2.o
 +histb-venc-y += histb_venc_v5_drv.o
@@ -1107,7 +1101,7 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
 +}
 --- /dev/null
 +++ b/drivers/media/platform/hisilicon/histb-venc/histb_venc_v5_drv.c
-@@ -0,0 +1,149 @@
+@@ -0,0 +1,148 @@
 +// SPDX-License-Identifier: GPL-2.0-or-later
 +/*
 + * HiSilicon HiSTB V500 encoder: device binding and lifetime.
@@ -1131,8 +1125,7 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
 +	 * by a register of its own, and the vendor pulses it before any
 +	 * configuration. Configure only after the request is released: the
 +	 * registers do not retain anything written during the pulse.
-+	 */
-+	/*
++	 *
 +	 * The reset request is held un-pulsed for now: on the board, claiming it
 +	 * and pulsing the bit the vendor's CRG35 layout names for this block cost
 +	 * the neighbouring decoder its launches (a launch then reports no
@@ -1259,7 +1252,7 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
 +};
 --- /dev/null
 +++ b/drivers/media/platform/hisilicon/histb-venc/histb_venc_v5_hw.c
-@@ -0,0 +1,738 @@
+@@ -0,0 +1,737 @@
 +// SPDX-License-Identifier: GPL-2.0-or-later
 +/*
 + * HiSilicon HiSTB V500 encoder: command image and launch.
@@ -1287,9 +1280,10 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
 +	((__le32 *)image)[offset / 4] = cpu_to_le32(value);
 +}
 +
-+/* Image offsets, as the core's own layout names them. */
-+/* Some regions below are named by their word index; IMGW turns one into
-+ * the byte offset the writer takes.
++/*
++ * Image offsets, as the core's own layout names them. Some regions below are
++ * named by their word index; IMGW turns one into the byte offset the writer
++ * takes.
 + */
 +#define IMGW(x)			((x) * 4)
 +
@@ -1830,9 +1824,7 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
 + * the per-macroblock bit target the rate controller divides its decisions by.
 + * Fields the vendor's build fills from its tuning table are left at the reset
 + * value, and the ABI note says which those are.
-+ */
-+
-+/*
++ *
 + * Register words the vendor's layer writes with a fixed value for this
 + * protocol; the reference backend emits them for every picture and
 + * their fields are not attributed. Section 10 of the ABI note lists
@@ -1910,8 +1902,9 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
 +	writel(0, enc->base + V500_START);
 +}
 +
-+/* Code length of the finished picture, in bits. */
 +/*
++ * Code length of the finished picture, in bits.
++ *
 + * The counter holds bytes, not bits: the vendor's read-back multiplies it by
 + * eight to get the picture's length in bits, and taking the register value as
 + * bits hands back an eighth of the picture.
@@ -1939,8 +1932,7 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
 + * reads it from. With splitting each slice sits in its own slot and reports its
 + * own length; the copy walks the slots in slice order and stops at the one the
 + * core marks last.
-+ */
-+/*
++ *
 + * Four sample words of each reconstruction slot, printed around a launch. The
 + * core's own output layout is what the reference picture has to agree with, and
 + * the slots are the only place that question can be settled: the sample offsets

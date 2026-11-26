@@ -1,4 +1,4 @@
-From 51c9c21cac5d450087d32768c5ffd98dfadc9c05 Mon Sep 17 00:00:00 2001
+From f2098fc2ed0a5ccc304593b8215c008927305d56 Mon Sep 17 00:00:00 2001
 From: David Yang <mmyangfl@gmail.com>
 Date: Wed, 4 Nov 2026 00:17:21 +0800
 Subject: [PATCH] media: histb-jpge input-format overrides
@@ -15,9 +15,9 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
 
 --- a/drivers/media/platform/hisilicon/histb-jpge.c
 +++ b/drivers/media/platform/hisilicon/histb-jpge.c
-@@ -261,11 +261,32 @@ static const u32 histb_jpge_out_fmts[] =
-  *	     @int_done to one writer and one reader
-  */
+@@ -255,11 +255,32 @@ static const u32 histb_jpge_out_fmts[] =
+ #define JPGE_SETTLE_US		10	/* the reference's own wait around reset */
+ 
  /*
 - * PICFG bits the driver never sets: the top three are reserved, and the block
 - * ignores the clip window while its enable bit is clear, so both stay at the
@@ -26,8 +26,8 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
 + * driver computes it; picfg_set and picfg_clr force individual bits of the
 + * finished word, which is how chnId, roundEn, timeoutEn, configlockEn and the
 + * clip enable get swept without a rebuild per arm. The clip window itself is
-+ * only written when clip_set is non-zero, because the block ignores it while the
-+ * enable is clear and its reset value is unknown here.
++ * only written when clip_set is non-zero, because the block ignores it while
++ * the enable is clear and its reset value is unknown here.
   */
 -#define JPGE_PICFG_RESERVED		GENMASK(31, 29)
 +static int yuvfmt = -1;
@@ -50,9 +50,9 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
 +module_param(clip_set, uint, 0644);
 +MODULE_PARM_DESC(clip_set, "1: write clip_thr and set the clip enable bit");
  
- struct histb_jpge {
- 	struct device		*dev;
-@@ -592,12 +613,16 @@ static void histb_jpge_program(struct hi
+ /*
+  * struct histb_jpge - one JPGE instance
+@@ -593,12 +614,16 @@ static void histb_jpge_program(struct hi
  
  	picfg = FIELD_PREP(JPGE_PICFG_STR_FMT, JPGE_PICFG_STR_PLANAR) |
  		FIELD_PREP(JPGE_PICFG_YUV_FMT,

@@ -1,7 +1,7 @@
-From 9dd0f0d209dceea16b672ef3f2df7fa52a805349 Mon Sep 17 00:00:00 2001
+From ca62e9eea4b430adc7622c639a624f72099c1d52 Mon Sep 17 00:00:00 2001
 From: David Yang <mmyangfl@gmail.com>
 Date: Wed, 21 Oct 2026 23:02:36 +0800
-Subject: [PATCH 1/4] net: hix5hd2: connect a fixed link declared on the mac
+Subject: [PATCH 1/3] net: hix5hd2: connect a fixed link declared on the mac
  node
 
 A port wired directly to another MAC has no PHY on its MDIO bus, so the
@@ -19,7 +19,7 @@ slots of the shared fixed MDIO bus.
 
 Signed-off-by: David Yang <mmyangfl@gmail.com>
 ---
- drivers/net/ethernet/hisilicon/hix5hd2_gmac.c | 27 ++++++++++++++++++++++-----
+ drivers/net/ethernet/hisilicon/hix5hd2_gmac.c | 27 +++++++++++++++----
  1 file changed, 22 insertions(+), 5 deletions(-)
 
 --- a/drivers/net/ethernet/hisilicon/hix5hd2_gmac.c
@@ -34,10 +34,10 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
 -		ret = -EINVAL;
 -		goto err_mdiobus;
 +	/*
-+	 * A port wired straight to another MAC has no PHY on its MDIO bus, so the
-+	 * link is declared in the node instead; the fixed phy_device then registers
-+	 * against this node and of_phy_connect() finds it by of_node, which is why
-+	 * phy_node becomes the ethernet node here.
++	 * A port wired straight to another MAC has no PHY on its MDIO bus, so
++	 * the link is declared in the node instead; the fixed phy_device then
++	 * registers against this node and of_phy_connect() finds it by of_node,
++	 * which is why phy_node becomes the ethernet node here.
 +	 */
 +	if (of_phy_is_fixed_link(node)) {
 +		ret = of_phy_register_fixed_link(node);

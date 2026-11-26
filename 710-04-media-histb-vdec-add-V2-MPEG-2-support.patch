@@ -1,4 +1,4 @@
-From fe37e5e0e45538f1c4f14d5d7064485a79b162ba Mon Sep 17 00:00:00 2001
+From 8eade4f9f8cae3ab90a2c08c6b1ca7ceca00f8b4 Mon Sep 17 00:00:00 2001
 From: David Yang <mmyangfl@gmail.com>
 Date: Thu, 12 Nov 2026 09:31:00 +0800
 Subject: [PATCH 4/10] media: histb-vdec: add V2 MPEG-2 support
@@ -25,8 +25,8 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
 ---
  .../platform/hisilicon/histb-vdec/Makefile    |    1 +
  .../hisilicon/histb-vdec/histb_vdec_v2_drv.c  |    2 +
- .../histb-vdec/histb_vdec_v2_mpeg2.c          | 1113 +++++++++++++++++
- 3 files changed, 1116 insertions(+)
+ .../histb-vdec/histb_vdec_v2_mpeg2.c          | 1110 +++++++++++++++++
+ 3 files changed, 1113 insertions(+)
  create mode 100644 drivers/media/platform/hisilicon/histb-vdec/histb_vdec_v2_mpeg2.c
 
 --- a/drivers/media/platform/hisilicon/histb-vdec/Makefile
@@ -56,14 +56,14 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
  static const struct histb_vdec_chip histb_vdec_v2_chip_mv100 = {
 --- /dev/null
 +++ b/drivers/media/platform/hisilicon/histb-vdec/histb_vdec_v2_mpeg2.c
-@@ -0,0 +1,1113 @@
+@@ -0,0 +1,1110 @@
 +// SPDX-License-Identifier: GPL-2.0-or-later
 +/*
-+ * HiSilicon VDH v2 stateless MPEG-1/MPEG-2 decoder (V4L2 codec layer).
-+ * The hardware consumes a fully parsed picture header packed into the
-+ * downstream message pool (slot words D0-D63) plus a slice descriptor list, the
-+ * two 64-byte quantisation matrices carried in the picture slot itself
-+ * (D16-D47), and the usual per-frame register set.
++ * HiSilicon VDH v2 stateless MPEG-1/MPEG-2 decoder (V4L2 codec layer). The
++ * hardware consumes a fully parsed picture header packed into the downstream
++ * message pool (slot words D0-D63) plus a slice descriptor list, the two
++ * 64-byte quantisation matrices carried in the picture slot itself (D16-D47),
++ * and the usual per-frame register set.
 + *
 + * The message layout below was re-derived from the packing loops the vendor
 + * firmware runs for MPEG-2 - the picture message, the slice descriptors and the
@@ -132,13 +132,12 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
 +}
 +
 +/*
-+ * MPEG-1 has no per-picture f_code: 11172-1 keeps one forward and one
-+ * backward code in the GOP header, and the encoders in use write 1. A
-+ * control that leaves the field 0 says nothing about the picture, and
-+ * r=0 is not a range the engine can use: measured on the board, the two
-+ * P pictures of a 352x288 MPEG-1 stream stopped at 327 and 390 of 396
-+ * macroblocks with 0 and were covered in full with 1 (2 and 7 stayed
-+ * short).
++ * MPEG-1 has no per-picture f_code: 11172-1 keeps one forward and one backward
++ * code in the GOP header, and the encoders in use write 1. A control that
++ * leaves the field 0 says nothing about the picture, and r=0 is not a range the
++ * engine can use: measured on the board, the two P pictures of a 352x288 MPEG-1
++ * stream stopped at 327 and 390 of 396 macroblocks with 0 and were covered in
++ * full with 1 (2 and 7 stayed short).
 + */
 +static u8 histb_vdec_mpeg2_fcode(bool mpeg1, u8 fc)
 +{
@@ -194,8 +193,7 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
 + * code, @code is that start code's low byte and @idx the index of this slice in
 + * the picture. Returns the row where the slice starts, its quantiser scale code
 + * and how many bits of header follow the start code.
-+ */
-+/*
++ *
 + * Read @n bits of a slice header, bit 0 being the most significant bit of
 + * @p[0]. No field of 6.2.2.4 is wider than eight bits, so @n stays in 1..8 and
 + * the window never leaves the four bytes the caller has already checked.
@@ -233,8 +231,8 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
 + * further legacy shape is accepted where the vertical position reads as zero
 + * and the quantiser follows immediately after it.
 + *
-+ * A picture detected as MPEG-1 never reaches those shapes: 11172-1 gives it
-+ * a header of its own, and its start code names the row the slice starts on
++ * A picture detected as MPEG-1 never reaches those shapes: 11172-1 gives it a
++ * header of its own, and its start code names the row the slice starts on
 + * rather than its place in the picture, so one slice may cover several rows.
 + */
 +static int histb_vdec_mpeg2_slice_hdr(const u8 *p, unsigned int code,
@@ -251,12 +249,12 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
 +		/*
 +		 * ISO/IEC 11172-1 6.2.2.4 gives a slice header of
 +		 * quantiser_scale_code (5) and extra_bit_slice (1) after the
-+		 * vertical position that the start code already carries, and
-+		 * no intra_slice_flag: that field is a 13818-2 addition. The
++		 * vertical position that the start code already carries, and no
++		 * intra_slice_flag: that field is a 13818-2 addition. The
 +		 * reference decoder reads exactly these six bits (mpeg12dec.c
-+		 * mpeg_decode_slice()), and one slice may span several rows,
-+		 * so the row comes from the start code and not from the
-+		 * slice's place in the picture.
++		 * mpeg_decode_slice()), and one slice may span several rows, so
++		 * the row comes from the start code and not from the slice's
++		 * place in the picture.
 +		 */
 +		if (code < 1 || code > 0x8f || p[0] < 0x08 || p[0] & 0x04)
 +			return -EINVAL;
@@ -537,17 +535,17 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
 +
 +		mbn = row * mb_width;
 +		/*
-+		 * Slices hand the grid over in raster order and start on a
-+		 * row: the first opens at row 0, each later one on a row
-+		 * after the previous. One slice may span several rows -
-+		 * MPEG-1 starts a slice every few rows - so the rule is
-+		 * strict increase, not one row per slice: the engine gets
-+		 * an explicit macroblock range and walks it. A revisited
-+		 * row, a row the picture does not have, or an exhausted
-+		 * slot pool is refused rather than trimmed, because the
-+		 * engine honours the range it is given and a wrong range
-+		 * decodes silently at the wrong place. One slot stays held
-+		 * back for the cleared terminator written after the chain.
++		 * Slices hand the grid over in raster order and start on a row:
++		 * the first opens at row 0, each later one on a row after the
++		 * previous. One slice may span several rows - MPEG-1 starts a
++		 * slice every few rows - so the rule is strict increase, not
++		 * one row per slice: the engine gets an explicit macroblock
++		 * range and walks it. A revisited row, a row the picture does
++		 * not have, or an exhausted slot pool is refused rather than
++		 * trimmed, because the engine honours the range it is given and
++		 * a wrong range decodes silently at the wrong place. One slot
++		 * stays held back for the cleared terminator written after the
++		 * chain.
 +		 */
 +		if ((!have_prev && mbn) || (have_prev && mbn <= prev_start_mbn) ||
 +		    mbn >= mb_total || slot + 1 >= HISTB_VDEC_MAX_SLICE_SLOTS)
@@ -874,8 +872,8 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
 +	mb_height = DIV_ROUND_UP(seq->vertical_size, 16);
 +	mb_total = mb_width * mb_height;
 +	/*
-+	 * Report the picture's macroblock count so the completion path can tell a
-+	 * cut-short decode from the engine's benign DEC_ERR bit (see
++	 * Report the picture's macroblock count so the completion path can tell
++	 * a cut-short decode from the engine's benign DEC_ERR bit (see
 +	 * histb_vdec_irq_handler): the per-slice end macroblock is only usable
 +	 * against a known total.
 +	 */
@@ -964,13 +962,12 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
 +	 * concealment_motion_vectors, picture_coding_type. The full-pel MPEG-1
 +	 * bits have no control counterpart: 0.
 +	 *
-+	 * frame_pred_frame_dct is written for MPEG-1 whatever the control
-+	 * says: 11172-1 defines no field DCT and no field prediction, so the
-+	 * standard implies the bit and its syntax cannot carry it. With the
-+	 * control's 0 the engine read two macroblocks of a 300-MB MPEG-1
-+	 * picture and stopped (end_mb=1/300); the same job with the bit set
-+	 * covered the frame (end_mb=299/300, and 395/396 on a five-slice
-+	 * picture).
++	 * frame_pred_frame_dct is written for MPEG-1 whatever the control says:
++	 * 11172-1 defines no field DCT and no field prediction, so the standard
++	 * implies the bit and its syntax cannot carry it. With the control's 0
++	 * the engine read two macroblocks of a 300-MB MPEG-1 picture and
++	 * stopped (end_mb=1/300); the same job with the bit set covered the
++	 * frame (end_mb=299/300, and 395/396 on a five-slice picture).
 +	 */
 +	if ((pic->flags & V4L2_MPEG2_PIC_FLAG_FRAME_PRED_DCT) || mpeg1)
 +		w[1] |= BIT(0);
@@ -1118,8 +1115,8 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
 +	       VDM_CFG1_DBLK_1D_EN;
 +	/*
 +	 * Measurement arms for the MPEG-1 inter-picture gap: the firmware's
-+	 * MP2HAL_V300R001_CfgReg reaches this word through byte writes that
-+	 * set bit 22 (slice-group 64 rather than 3) and clear FST_SLC_GRP for
++	 * MP2HAL_V300R001_CfgReg reaches this word through byte writes that set
++	 * bit 22 (slice-group 64 rather than 3) and clear FST_SLC_GRP for
 +	 * pictures under 64 slices, and it leaves MV_OUT_EN, LINE_NUM_OUT_EN
 +	 * and PPFD_EN as the reset value for this protocol. Measured here: none
 +	 * of these arms moves the MPEG-1 inter pictures off 2 of 8 delivered

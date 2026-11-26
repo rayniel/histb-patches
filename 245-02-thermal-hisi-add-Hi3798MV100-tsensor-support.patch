@@ -68,7 +68,7 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
 +/*
 + * The vendor applies one more correction on top of this, a per-chip trim
 + * read from OTP word 0x258: bits[21:18] are a magnitude of 0..15 degrees
-+ * and bit 22 is its sign.  This driver does not read OTP yet, so wherever a
++ * and bit 22 is its sign. This driver does not read OTP yet, so wherever a
 + * trim is programmed the absolute temperature is off by that much; the
 + * EC6108V9C used for testing has a zero trim word.
 + */

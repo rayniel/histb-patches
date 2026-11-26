@@ -109,7 +109,7 @@ suspend path.
  
 +	/*
 +	 * The quirk keeps the host and its ports running through system
-+	 * suspend.  Keep the root hub device awake with them at runtime:
++	 * suspend. Keep the root hub device awake with them at runtime:
 +	 * once the USB core parks it, these hosts stop reporting port
 +	 * changes and hotplugs go unnoticed.
 +	 */

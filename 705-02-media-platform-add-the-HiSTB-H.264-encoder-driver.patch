@@ -1,4 +1,4 @@
-From efed5e3816c4f4c50f20d58f08da20e82594b907 Mon Sep 17 00:00:00 2001
+From 2f897cf41ce7236282ea3d44863e7d48ce43037d Mon Sep 17 00:00:00 2001
 From: David Yang <mmyangfl@gmail.com>
 Date: Tue, 3 Nov 2026 14:38:01 +0800
 Subject: [PATCH 2/3] media: platform: add the HiSTB H.264 encoder driver
@@ -17,16 +17,11 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
  drivers/media/platform/hisilicon/Kconfig      |    2 +
  drivers/media/platform/hisilicon/Makefile     |    1 +
  .../platform/hisilicon/histb-venc/Kconfig     |   22 +
- .../platform/hisilicon/histb-venc/Makefile    |    4 +
+ .../platform/hisilicon/histb-venc/Makefile    |    5 +
  .../hisilicon/histb-venc/histb-venc.h         |   36 +
  .../hisilicon/histb-venc/histb_venc_core.c    |  108 +
- .../hisilicon/histb-venc/histb_venc_v2.c      | 2643 +++++++++++++++++
- 7 files changed, 2816 insertions(+)
- create mode 100644 drivers/media/platform/hisilicon/histb-venc/Kconfig
- create mode 100644 drivers/media/platform/hisilicon/histb-venc/Makefile
- create mode 100644 drivers/media/platform/hisilicon/histb-venc/histb-venc.h
- create mode 100644 drivers/media/platform/hisilicon/histb-venc/histb_venc_core.c
- create mode 100644 drivers/media/platform/hisilicon/histb-venc/histb_venc_v2.c
+ .../hisilicon/histb-venc/histb_venc_v2.c      | 2639 +++++++++++++++++
+ 7 files changed, 2813 insertions(+)
 
 --- a/drivers/media/platform/hisilicon/Kconfig
 +++ b/drivers/media/platform/hisilicon/Kconfig
@@ -74,8 +69,9 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
 +	  called histb-venc.
 --- /dev/null
 +++ b/drivers/media/platform/hisilicon/histb-venc/Makefile
-@@ -0,0 +1,4 @@
+@@ -0,0 +1,5 @@
 +# SPDX-License-Identifier: GPL-2.0-or-later
++obj-$(CONFIG_VIDEO_HISTB_VENC) += histb-venc.o
 +
 +histb-venc-y += histb_venc_core.o
 +histb-venc-y += histb_venc_v2.o
@@ -90,8 +86,8 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
 + * The v2 block (VEDU V2R8, the vendor's venc_v1.0 layer) takes register writes
 + * and a packet ring and only codes IDR pictures; the v5 block (V500, its
 + * venc_v2.0 layer) takes a command image and has its own memory-management unit
-+ * and picture types.  Their V4L2 M2M nodes stay with the backends; the core
-+ * owns the platform driver identity, the device-tree match and the runtime-PM
++ * and picture types. Their V4L2 M2M nodes stay with the backends; the core owns
++ * the platform driver identity, the device-tree match and the runtime-PM
 + * dispatch both generations need.
 + */
 +#ifndef __HISTB_VENC_H__
@@ -125,8 +121,8 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
 +/*
 + * HiSilicon HiSTB video encoder driver.
 + *
-+ * The family has two blocks with genuinely different programming models: the
-+ * v2 VEDU of hi3716cv200 and hi3798mv100 (the vendor's V2R8 part) is driven by
++ * The family has two blocks with genuinely different programming models: the v2
++ * VEDU of hi3716cv200 and hi3798mv100 (the vendor's V2R8 part) is driven by
 + * register writes and a packet ring, the v5 V500 of hi3798mv200h by a command
 + * image in DMA memory. Each generation keeps its own V4L2 M2M node in its
 + * backend; this file owns the platform driver so that the device-tree match,

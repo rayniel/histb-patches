@@ -1,4 +1,4 @@
-From 02b1aeb0ca8bf1cdd64b348f104c2c65d0ce9f03 Mon Sep 17 00:00:00 2001
+From 3f1fcedda0be725c9eec692b03e71d4d47f20979 Mon Sep 17 00:00:00 2001
 From: David Yang <mmyangfl@gmail.com>
 Date: Sun, 4 Oct 2026 04:30:14 +0800
 Subject: [PATCH 2/3] clk: hisilicon: add CRG driver for Hi3798MV100 SoC
@@ -40,7 +40,7 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
 
 --- /dev/null
 +++ b/drivers/clk/hisilicon/crg-hi3798mv100.c
-@@ -0,0 +1,957 @@
+@@ -0,0 +1,960 @@
 +// SPDX-License-Identifier: GPL-2.0-or-later
 +/*
 + * HiSilicon Hi3798MV100 Clock and Reset Generator driver
@@ -313,13 +313,13 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
 +
 +/*
 + * The CPU clock: PERI_CRG18 selects one of the APLL-based dividers for the A7
-+ * cluster.  No PLL is programmed here, the mux just picks a fixed divider, and
++ * cluster. No PLL is programmed here, the mux just picks a fixed divider, and
 + * the switch is glitch-free, so the rate can be changed while running from it.
 + * cpu_begin_cfg_bypass has to be set for the software switch strobe
 + * (cpu_sw_begin_cfg) to take effect; the vendor SDK strokes the same three
 + * writes in mpu_clk_init() and mpu_clk_set_sel().
 + *
-+ * The rates are the vendor's nominal labels.  Measured with the PMU cycle
++ * The rates are the vendor's nominal labels. Measured with the PMU cycle
 + * counter on an EC6108V9C, sel 0 actually runs at 983.04MHz and sel 1 at
 + * 750MHz, while sel 7 is exactly 600MHz; the labels for sel 0 and sel 1 round
 + * up.
@@ -385,9 +385,9 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
 +			return hi3798mv100_cpu_rates[i].rate;
 +
 +	/*
-+	 * Selector 2 is the one encoding the vendor never uses.  Report the
-+	 * reset rate rather than zero: a zero rate makes the cpufreq core
-+	 * fail to register the policy, which would take the whole cluster's
++	 * Selector 2 is the one encoding the vendor never uses. Report the
++	 * reset rate rather than zero: a zero rate makes the cpufreq core fail
++	 * to register the policy, which would take the whole cluster's
 +	 * frequency scaling down with it.
 +	 */
 +	pr_warn_once("hi3798mv100: unexpected CPU clock selector %u, assuming %lu Hz\n",
@@ -499,18 +499,21 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
 +	/* CRG30, the video decoder */
 +	{ HI3798MV100_VDH_CLK, "clk_vdh", "clk_ahb",
 +	  CLK_SET_RATE_PARENT, 0x78, 0, 0, },
-+	/* CRG31, the JPEG decoder. Its jpgd_clk_sel[8] stays unmodelled: only the
-+	 * gate bit is needed to power the block, and the mux's two parents are not
-+	 * named anywhere in the SoC's clock tree.
++	/* CRG31, the JPEG decoder. Its jpgd_clk_sel[8] stays unmodelled: only
++	 * the gate bit is needed to power the block, and the mux's two parents
++	 * are not named anywhere in the SoC's clock tree.
 +	 */
 +	{ HI3798MV100_JPGD_CLK, "clk_jpgd", "clk_ahb",
 +	  CLK_SET_RATE_PARENT, 0x7c, 0, 0, },
-+	/* CRG35, the video encoder; CRG35[4] is its reset and [8:7] its clock mux,
-+	 * both left to the reset controller and to the bootloader's setting.
++	/* CRG35, the video encoder; CRG35[4] is its reset and [8:7] its clock
++	 * mux, both left to the reset controller and to the bootloader's
++	 * setting.
 +	 */
 +	{ HI3798MV100_VENC_CLK, "clk_venc", "clk_ahb",
 +	  CLK_SET_RATE_PARENT, 0x8c, 0, 0, },
-+	/* CRG36, the JPEG encoder; CRG36[4] is its reset and stays unmodelled. */
++	/*
++	 * CRG36, the JPEG encoder; CRG36[4] is its reset and stays unmodelled.
++	 */
 +	{ HI3798MV100_JPGE_CLK, "clk_jpge", "clk_ahb",
 +	  CLK_SET_RATE_PARENT, 0x90, 0, 0, },
 +	/* CRG60, the VPSS; [4] is its reset and [9:8] its clock mux, both left
@@ -568,13 +571,13 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
 +	{ HI3798MV100_FEPHY_CLK, "clk_fephy", "25m",
 +	  CLK_SET_RATE_PARENT, 0x120, 0, 0, },
 +	/*
-+	 * CRG94[0] wdg0_cken, the SP805's counting clock. The block counts at the
-+	 * 24 MHz oscillator, measured on the board as 24.00000 MHz over 34 samples,
-+	 * while apb_pclk is the 100 MHz the driver was taking as its rate. Bit 4,
-+	 * wdg0_srst_req, is a reset and stays with the reset controller; the boot
-+	 * leaves this register at 0x3 (both watchdogs clocked, neither in reset),
-+	 * and critical because a watchdog whose gate can be dropped underneath it
-+	 * is not a safety net.
++	 * CRG94[0] wdg0_cken, the SP805's counting clock. The block counts at
++	 * the 24 MHz oscillator, measured on the board as 24.00000 MHz over 34
++	 * samples, while apb_pclk is the 100 MHz the driver was taking as its
++	 * rate. Bit 4, wdg0_srst_req, is a reset and stays with the reset
++	 * controller; the boot leaves this register at 0x3 (both watchdogs
++	 * clocked, neither in reset), and critical because a watchdog whose
++	 * gate can be dropped underneath it is not a safety net.
 +	 */
 +	{ HI3798MV100_WDT_CLK, "clk_wdt0", "24m",
 +	  CLK_IS_CRITICAL, 0x178, 0, 0, },

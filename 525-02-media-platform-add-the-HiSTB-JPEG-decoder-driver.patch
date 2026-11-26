@@ -1,4 +1,4 @@
-From 3f7f89c6b5e1adc02835e4313d24fafbc4bc5ffc Mon Sep 17 00:00:00 2001
+From ce762bf71aaa037d0a8d837bf973b78dfc2efb69 Mon Sep 17 00:00:00 2001
 From: David Yang <mmyangfl@gmail.com>
 Date: Tue, 27 Oct 2026 17:43:49 +0800
 Subject: [PATCH 2/2] media: platform: add the HiSTB JPEG decoder driver
@@ -23,13 +23,10 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
 ---
  drivers/media/platform/Kconfig                |    1 +
  drivers/media/platform/Makefile               |    1 +
- drivers/media/platform/hisilicon/Kconfig      |   22 +
+ drivers/media/platform/hisilicon/Kconfig      |   23 +
  drivers/media/platform/hisilicon/Makefile     |    2 +
- drivers/media/platform/hisilicon/histb-jpgd.c | 1806 +++++++++++++++++
- 5 files changed, 1832 insertions(+)
- create mode 100644 drivers/media/platform/hisilicon/Kconfig
- create mode 100644 drivers/media/platform/hisilicon/Makefile
- create mode 100644 drivers/media/platform/hisilicon/histb-jpgd.c
+ drivers/media/platform/hisilicon/histb-jpgd.c | 1819 +++++++++++++++++
+ 5 files changed, 1846 insertions(+)
 
 --- a/drivers/media/platform/Kconfig
 +++ b/drivers/media/platform/Kconfig
@@ -53,7 +50,7 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
  obj-y += marvell/
 --- /dev/null
 +++ b/drivers/media/platform/hisilicon/Kconfig
-@@ -0,0 +1,22 @@
+@@ -0,0 +1,23 @@
 +# SPDX-License-Identifier: GPL-2.0-or-later OR MIT
 +
 +comment "HiSilicon media platform drivers"
@@ -64,6 +61,7 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
 +	depends on V4L_MEM2MEM_DRIVERS
 +	depends on VIDEO_DEV
 +	select VIDEOBUF2_DMA_CONTIG
++	select VIDEOBUF2_VMALLOC
 +	select V4L2_MEM2MEM_DEV
 +	select V4L2_JPEG_HELPER
 +	help
@@ -83,20 +81,20 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
 +obj-$(CONFIG_VIDEO_HISTB_JPGD) += histb-jpgd.o
 --- /dev/null
 +++ b/drivers/media/platform/hisilicon/histb-jpgd.c
-@@ -0,0 +1,1804 @@
+@@ -0,0 +1,1819 @@
 +// SPDX-License-Identifier: GPL-2.0-or-later
 +/*
 + * JPEG decoder (JPGD) for HiSilicon Hi3798MV100.
 + *
 + * One baseline JPEG picture per mem2mem job. The bitstream header is parsed in
 + * the kernel and expanded into the tables the block wants - quantiser values in
-+ * raster order, Huffman tables in the block's own min/base/symbol form - and the
-+ * block then writes 8-bit semi-planar YUV into the capture buffer.
++ * raster order, Huffman tables in the block's own min/base/symbol form - and
++ * the block then writes 8-bit semi-planar YUV into the capture buffer.
 + *
 + * The programming order follows the boot reference implementation in the vendor
-+ * SDK, which is the only complete description of the block: the shipping
-+ * driver hands its registers to userspace and compiles the sampling-factor
-+ * and restart-interval writes out for this chip per the vendor's config header.
++ * SDK, which is the only complete description of the block: the shipping driver
++ * hands its registers to userspace and compiles the sampling-factor and
++ * restart-interval writes out for this chip per the vendor's config header.
 + */
 +
 +#define pr_fmt(fmt) KBUILD_MODNAME ": " fmt
@@ -304,18 +302,18 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
 + * The block stores every picture it accepts as 4:2:0 semi-planar with the red
 + * difference in the first lane. Both halves of that were measured: a 4:2:2
 + * stream left the second half of the chroma plane untouched, and the two
-+ * interleaved lanes matched Cr then Cb against a software decode. So one capture
-+ * format covers every accepted stream, and the source's own subsampling only
-+ * picks the PICTYPE the entropy decoder reads.
++ * interleaved lanes matched Cr then Cb against a software decode. So one
++ * capture format covers every accepted stream, and the source's own subsampling
++ * only picks the PICTYPE the entropy decoder reads.
 + */
 +#define HISTB_JPGD_CAP_FMT	V4L2_PIX_FMT_NV21
 +
 +/*
-+ * 4:4:4 streams set the block's own error bit even when the picture is otherwise
-+ * described the way the reference does, and the shapes that have no measurement
-+ * behind them at all - 4:0:0, which writes luma alone, and 4:2:2 with two
-+ * vertical chroma samples - are refused rather than decoded into a layout nobody
-+ * read back.
++ * 4:4:4 streams set the block's own error bit even when the picture is
++ * otherwise described the way the reference does, and the shapes that have no
++ * measurement behind them at all - 4:0:0, which writes luma alone, and 4:2:2
++ * with two vertical chroma samples - are refused rather than decoded into a
++ * layout nobody read back.
 + */
 +#define JPGD_PIC_UNSUPPORTED	0xff
 +
@@ -374,8 +372,8 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
 +
 +/*
 + * A picture is sized to the block in MCUs, not in pixels: the luma sampling
-+ * factor says how many 8-pixel blocks an MCU carries in each direction, and
-+ * the chroma factors relate to it as ratios.
++ * factor says how many 8-pixel blocks an MCU carries in each direction, and the
++ * chroma factors relate to it as ratios.
 + */
 +struct histb_jpgd_pic {
 +	unsigned int mcu_x;
@@ -485,10 +483,11 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
 +	if (t->total > ARRAY_SIZE(t->code))
 +		return -EINVAL;
 +
-+	/* Canonical assignment: one length's codes start where twice the previous
-+	 * run left off, whether or not that length holds any code. A table whose
-+	 * lengths have a hole - what an optimised Huffman pass produces - only
-+	 * gets the right codes when the shift happens on the empty lengths too.
++	/* Canonical assignment: one length's codes start where twice the
++	 * previous run left off, whether or not that length holds any code. A
++	 * table whose lengths have a hole - what an optimised Huffman pass
++	 * produces - only gets the right codes when the shift happens on the
++	 * empty lengths too.
 +	 */
 +	n = 0;
 +	for (len = 1; len <= JPGD_MAX_CODE_LEN; len++) {
@@ -517,9 +516,9 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
 +
 +/*
 + * The block's DC table has one slot per symbol value and packs into each slot
-+ * the luma length and code in its low half and the chroma pair above, so a table
-+ * with more symbols than there are slots - or a symbol value beyond them -
-+ * cannot be programmed at all.
++ * the luma length and code in its low half and the chroma pair above, so a
++ * table with more symbols than there are slots - or a symbol value beyond
++ * them - cannot be programmed at all.
 + */
 +static int histb_jpgd_write_dc(struct histb_jpgd *jpgd,
 +			       const struct histb_jpgd_htab *lum,
@@ -547,7 +546,9 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
 +			}
 +		}
 +
-+		/* The hardware is addressed by symbol value, not stream order. */
++		/*
++		 * The hardware is addressed by symbol value, not stream order.
++		 */
 +		for (i = 0; i < n; i++) {
 +			for (k = i + 1; k < n; k++) {
 +				unsigned int v;
@@ -619,7 +620,9 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
 +		if (total > JPGD_MAX_HTAB_SYMS)
 +			return -EINVAL;
 +
-+		/* One word per symbol position: luma value below, chroma above. */
++		/*
++		 * One word per symbol position: luma value below, chroma above.
++		 */
 +		for (i = 0; i < total; i++)
 +			sym[i] |= class ? (u32)t->vals[i] << 8 : t->vals[i];
 +	}
@@ -644,8 +647,8 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
 +}
 +
 +/*
-+ * The block wants its tables in raster order while a DQT segment carries them in
-+ * zigzag scan order. A selector that names no table falls back the way the
++ * The block wants its tables in raster order while a DQT segment carries them
++ * in zigzag scan order. A selector that names no table falls back the way the
 + * reference does: a stream with no quantiser tables at all decodes against the
 + * Annex K pair, otherwise chroma follows the component above it.
 + */
@@ -683,11 +686,11 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
 +}
 +
 +/*
++ * The expanded tables and their derivations are more than a stack frame holds.
 + * The block holds one Huffman slot per class, so both chroma components have to
-+ * name the same tables. Where a stream carries no DHT at all the Annex K tables
++ * name the same tables; where a stream carries no DHT at all the Annex K tables
 + * stand in, as they do in the reference path.
 + */
-+/* The expanded tables and their derivations are more than a stack frame holds. */
 +struct histb_jpgd_htabs {
 +	struct histb_jpgd_htab dc[2];
 +	struct histb_jpgd_htab ac[2];
@@ -778,7 +781,9 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
 +	if (ret)
 +		return ret;
 +
-+	/* The reference settles a full millisecond after releasing the block. */
++	/*
++	 * The reference settles a full millisecond after releasing the block.
++	 */
 +	udelay(1000);
 +	writel(JPGD_INTMASK_RUN, jpgd->regs + JPGD_REG_INTMASK);
 +
@@ -836,7 +841,9 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
 +	if (!(state & JPGD_INT_JOB))
 +		return IRQ_NONE;
 +
-+	/* Writing the latched bits back clears them and drops the level line. */
++	/*
++	 * Writing the latched bits back clears them and drops the level line.
++	 */
 +	writel(state, jpgd->regs + JPGD_REG_INT);
 +	jpgd->int_state = state;
 +	WRITE_ONCE(jpgd->int_done, true);
@@ -931,13 +938,12 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
 +}
 +
 +/*
-+ * The block decodes one uninterrupted scan. A restart marker inside the
-+ * entropy segment comes back as an engine error (a stream with an interval and
-+ * markers raises INT 0x2000002 while the same picture without markers
-+ * decodes), and the reference leaves the interval write compiled out for this
-+ * chip. 0xff is stuffed inside the segment, so 0xff followed by 0xd0-0xd7 can
-+ * only be the marker itself; a stream that merely declares a DRI segment is
-+ * still accepted.
++ * The block decodes one uninterrupted scan. A restart marker inside the entropy
++ * segment comes back as an engine error (a stream with an interval and markers
++ * raises INT 0x2000002 while the same picture without markers decodes), and the
++ * reference leaves the interval write compiled out for this chip. 0xff is
++ * stuffed inside the segment, so 0xff followed by 0xd0-0xd7 can only be the
++ * marker itself; a stream that merely declares a DRI segment is still accepted.
 + */
 +static bool histb_jpgd_has_restart(const u8 *buf, size_t len, size_t from)
 +{
@@ -1026,9 +1032,10 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
 +	hdr.huffman_tables = htbls;
 +
 +	/*
-+	 * Baseline DCT only: the parser rejects progressive and arithmetic scans,
-+	 * and 12-bit samples have no table slot in this block. A stream with more
-+	 * than one scan is not detectable here, so it decodes as its first one.
++	 * Baseline DCT only: the parser rejects progressive and arithmetic
++	 * scans, and 12-bit samples have no table slot in this block. A stream
++	 * with more than one scan is not detectable here, so it decodes as its
++	 * first one.
 +	 */
 +	ret = histb_jpgd_factors(ctx->stream + JPGD_STREAM_MARGIN, payload,
 +				 orig);
@@ -1048,18 +1055,18 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
 +	histb_jpgd_pic_of(&hdr, orig, &pic);
 +	/*
 +	 * The block reads one block order per sampling pattern and rejects a
-+	 * stream whose pattern it does not know: a 4:2:2 or 4:4:4 picture written
-+	 * with chroma factors other than 1x1 (ffmpeg writes 1x2 for both) comes
-+	 * back as an engine error. Only the canonical factors are offered, with
-+	 * the ratios 1:1, 2:1 and 2:2.
++	 * stream whose pattern it does not know: a 4:2:2 or 4:4:4 picture
++	 * written with chroma factors other than 1x1 (ffmpeg writes 1x2 for
++	 * both) comes back as an engine error. Only the canonical factors are
++	 * offered, with the ratios 1:1, 2:1 and 2:2.
 +	 */
 +	if (orig[1] != 0x11 || orig[2] != 0x11 ||
 +	    pic.pic_type == JPGD_PIC_UNSUPPORTED)
 +		return histb_jpgd_no(ctx, "unsupported sampling");
 +
 +	/*
-+	 * The client stated the picture size, so a header that disagrees with it
-+	 * would be a different picture than the buffer describes.
++	 * The client stated the picture size, so a header that disagrees with
++	 * it would be a different picture than the buffer describes.
 +	 */
 +	if (hdr.frame.width != ctx->q.width || hdr.frame.height != ctx->q.height)
 +		return histb_jpgd_no(ctx, "picture size");
@@ -1073,9 +1080,9 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
 +		return histb_jpgd_no(ctx, "restart markers");
 +
 +	/*
-+	 * The block's row rounding follows the stream's own luma factor, and the
-+	 * chroma plane it writes is half that rounded height. S_FMT reserved the
-+	 * worst case, so a shorter MCU only has to stay inside it.
++	 * The block's row rounding follows the stream's own luma factor, and
++	 * the chroma plane it writes is half that rounded height. S_FMT
++	 * reserved the worst case, so a shorter MCU only has to stay inside it.
 +	 */
 +	histb_jpgd_geom(hdr.frame.width, hdr.frame.height,
 +			orig[0] & 0xf, &q);
@@ -1148,8 +1155,8 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
 +}
 +
 +/*
-+ * The mem2m core owns the drain state: STOP records the last output buffer, or
-+ * - when none is queued - asks for the next capture buffer to be the end
++ * The mem2m core owns the drain state: STOP records the last output buffer,
++ * or - when none is queued - asks for the next capture buffer to be the end
 + * marker, and START clears the stopped state so the same session runs on.
 + */
 +static int histb_jpgd_decoder_cmd(struct file *file, void *priv,
@@ -1160,10 +1167,10 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
 +
 +	ret = v4l2_m2m_decoder_cmd(file, ctx->fh.m2m_ctx, cmd);
 +	/*
-+	 * A drain with nothing left to decode is finished by the core inside this
-+	 * call, marker buffer and all, so the end of stream has to be said here:
-+	 * a session that decodes no further picture never reaches the completion
-+	 * path that announces it.
++	 * A drain with nothing left to decode is finished by the core inside
++	 * this call, marker buffer and all, so the end of stream has to be said
++	 * here: a session that decodes no further picture never reaches the
++	 * completion path that announces it.
 +	 */
 +	if (!ret && cmd->cmd == V4L2_DEC_CMD_STOP &&
 +	    v4l2_m2m_has_stopped(ctx->fh.m2m_ctx))
@@ -1189,9 +1196,10 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
 +
 +	if (READ_ONCE(jpgd->removing)) {
 +		/*
-+		 * v4l2_m2m_suspend() waits for the current context only, so a job
-+		 * can still be scheduled while remove() runs. Hand the buffers back
-+		 * as errors: a client that gets no completion waits forever.
++		 * v4l2_m2m_suspend() waits for the current context only, so a
++		 * job can still be scheduled while remove() runs. Hand the
++		 * buffers back as errors: a client that gets no completion
++		 * waits forever.
 +		 */
 +		v4l2_m2m_buf_done_and_job_finish(jpgd->m2m_dev, ctx->fh.m2m_ctx,
 +						 VB2_BUF_STATE_ERROR);
@@ -1253,8 +1261,8 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
 +	} else if (ctx->q.size) {
 +		want = ctx->q.size;
 +	} else {
-+		/* The client has to say what picture it wants before buffers can
-+		 * be sized for it.
++		/* The client has to say what picture it wants before buffers
++		 * can be sized for it.
 +		 */
 +		return -EINVAL;
 +	}
@@ -1294,9 +1302,10 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
 +	unsigned int i;
 +
 +	/*
-+	 * A drain asked for while no capture buffer was queued has no picture to
-+	 * put the end marker on, so the first one the client offers after it is
-+	 * the marker itself: no bytes, the LAST flag, and the session stopped.
++	 * A drain asked for while no capture buffer was queued has no picture
++	 * to put the end marker on, so the first one the client offers after it
++	 * is the marker itself: no bytes, the LAST flag, and the session
++	 * stopped.
 +	 */
 +	if (V4L2_TYPE_IS_CAPTURE(vb->vb2_queue->type) &&
 +	    vb2_is_streaming(vb->vb2_queue) &&
@@ -1316,7 +1325,9 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
 +{
 +	struct histb_jpgd_ctx *ctx = vq->drv_priv;
 +
-+	/* Untag the previous stream's last output buffer before decoding again. */
++	/*
++	 * Untag the previous stream's last output buffer before decoding again.
++	 */
 +	v4l2_m2m_update_start_streaming_state(ctx->fh.m2m_ctx, vq);
 +
 +	return 0;
@@ -1414,7 +1425,8 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
 +
 +	/*
 +	 * The header is not available at S_FMT time, so the client states the
-+	 * picture size it parsed for itself; 0 is refused rather than guessed at.
++	 * picture size it parsed for itself; 0 is refused rather than guessed
++	 * at.
 +	 */
 +	if (!pix->width || !pix->height)
 +		return -EINVAL;
@@ -1787,8 +1799,9 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
 +	video_set_drvdata(vdev, jpgd);
 +
 +	/*
-+	 * The block may come up mid-job from the bootloader: reset it, wait for it
-+	 * to idle, mask the low-delay source and only then take the line over.
++	 * The block may come up mid-job from the bootloader: reset it, wait for
++	 * it to idle, mask the low-delay source and only then take the line
++	 * over.
 +	 */
 +	ret = histb_jpgd_reset(jpgd);
 +	if (ret)
@@ -1833,11 +1846,11 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
 +	struct histb_jpgd *jpgd = platform_get_drvdata(pdev);
 +
 +	/*
-+	 * v4l2_m2m_release() is only a kfree() in this tree, so it cannot be what
-+	 * waits for a job: a client parked in device_run would keep using the
-+	 * m2m device after remove returned. Pause the queue and let the running
-+	 * job finish while its interrupt is still live, then mask the line
-+	 * before the clock and reset go away -- a late report against an
++	 * v4l2_m2m_release() is only a kfree() in this tree, so it cannot be
++	 * what waits for a job: a client parked in device_run would keep using
++	 * the m2m device after remove returned. Pause the queue and let the
++	 * running job finish while its interrupt is still live, then mask the
++	 * line before the clock and reset go away -- a late report against an
 +	 * unclocked block is an abort inside the handler, not a lost wakeup.
 +	 */
 +	mutex_lock(&jpgd->vdev_lock);

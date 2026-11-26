@@ -1,4 +1,4 @@
-From 4b30d04938bca58216f2d494cee6245ec6fd53ab Mon Sep 17 00:00:00 2001
+From 419b057ca79da678a9ac75de3a3ada88e00b4379 Mon Sep 17 00:00:00 2001
 From: David Yang <mmyangfl@gmail.com>
 Date: Sun, 22 Nov 2026 06:16:47 +0800
 Subject: [PATCH 2/3] watchdog: histb: Add HiSilicon STB watchdog driver
@@ -12,8 +12,8 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
 ---
  drivers/watchdog/Kconfig     |  12 ++
  drivers/watchdog/Makefile    |   1 +
- drivers/watchdog/histb_wdt.c | 292 +++++++++++++++++++++++++++++++++++
- 3 files changed, 305 insertions(+)
+ drivers/watchdog/histb_wdt.c | 287 +++++++++++++++++++++++++++++++++++
+ 3 files changed, 300 insertions(+)
  create mode 100644 drivers/watchdog/histb_wdt.c
 
 --- a/drivers/watchdog/Kconfig

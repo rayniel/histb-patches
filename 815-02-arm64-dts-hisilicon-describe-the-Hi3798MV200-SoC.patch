@@ -1,5 +1,5 @@
-From 4b27f8cf8b4a44bb52506295c6a960c8089f62cd Mon Sep 17 00:00:00 2001
-From: Yang Xiwen <forbidden405@outlook.com>
+From 571d94d3938ad6909293f28537637a05c26d81a3 Mon Sep 17 00:00:00 2001
+From: David Yang <mmyangfl@gmail.com>
 Date: Wed, 5 Apr 2023 16:03:56 +0800
 Subject: [PATCH 2/4] arm64: dts: hisilicon: describe the Hi3798MV200 SoC
 
@@ -21,13 +21,13 @@ order the bindings define and no placeholder MAC on the PHY.
 Signed-off-by: Yang Xiwen <forbidden405@outlook.com>
 Signed-off-by: David Yang <mmyangfl@gmail.com>
 ---
- .../arm64/boot/dts/hisilicon/hi3798mv200.dtsi | 998 ++++++++++++++++++
- 1 file changed, 998 insertions(+)
+ .../arm64/boot/dts/hisilicon/hi3798mv200.dtsi | 1000 +++++++++++++++++
+ 1 file changed, 1000 insertions(+)
  create mode 100644 arch/arm64/boot/dts/hisilicon/hi3798mv200.dtsi
 
 --- /dev/null
 +++ b/arch/arm64/boot/dts/hisilicon/hi3798mv200.dtsi
-@@ -0,0 +1,994 @@
+@@ -0,0 +1,1000 @@
 +// SPDX-License-Identifier: GPL-2.0-or-later
 +/*
 + * DTS File for HiSilicon Hi3798mv200 SoC.
@@ -205,7 +205,7 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
 +	};
 +
 +	/*
-+	 * The cores' performance monitor.  The vendor tree describes no such
++	 * The cores' performance monitor. The vendor tree describes no such
 +	 * node for this line -- its armv7 file names a Cortex-A17 PMU with one
 +	 * PPI per core -- so the PPI here is the one the in-tree Cortex-A53
 +	 * boards use.
@@ -438,11 +438,12 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
 +		};
 +
 +		/*
-+		 * The three I2C hosts are the same block Hi3798CV200 has, so they
-+		 * take the same driver. i2c-hix5hd2 asks for one unnamed clock and
-+		 * derives the SCL timing from its rate, so only the per-bus gate is
-+		 * listed here; CRG27 holds each bus's enable and its soft reset as a
-+		 * pair of bits, and the driver claims neither reset.
++		 * The three I2C hosts are the same block Hi3798CV200 has, so
++		 * they take the same driver. i2c-hix5hd2 asks for one unnamed
++		 * clock and derives the SCL timing from its rate, so only the
++		 * per-bus gate is listed here; CRG27 holds each bus's enable
++		 * and its soft reset as a pair of bits, and the driver claims
++		 * neither reset.
 +		 */
 +		i2c0: i2c@8b10000 {
 +			compatible = "hisilicon,hix5hd2-i2c";
@@ -607,21 +608,23 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
 +		vdec: video-decoder@8c30000 {
 +			compatible = "hisilicon,hi3798mv200-vdec";
 +			/*
-+			 * One window for the decode core and its two satellites: the
-+			 * vendor's own bases for this part are VDM 0xf8c30000, SCD
-+			 * 0xf8c3c000 and BPD 0xf8c3d000, all inside the 64 KiB span
-+			 * below.  The vendor build numbers the three interrupts as
-+			 * INTID 127, 136 and 181 (vfmw_v5.1 product Hi3798MV310
-+			 * sysconfig.h, whose macros already add 32), which are these
-+			 * SPI 95, 104 and 149; the running vendor system names them
++			 * One window for the decode core and its two
++			 * satellites: the vendor's own bases for this part are
++			 * VDM 0xf8c30000, SCD 0xf8c3c000 and BPD 0xf8c3d000,
++			 * all inside the 64 KiB span below. The vendor build
++			 * numbers the three interrupts as INTID 127, 136 and
++			 * 181 (vfmw_v5.1 product Hi3798MV310 sysconfig.h, whose
++			 * macros already add 32), which are these SPI 95, 104
++			 * and 149; the running vendor system names them
 +			 * vdec_vdh, vdec_scd and mmu_vdh.
 +			 *
-+			 * No clocks and no resets: this part's CRG30 holds neither an
-+			 * enable nor a reset request for the VDH, only the selector at
-+			 * bits 9:8 and the pulse-skipping configuration at bits 17:12,
-+			 * and the block answers with the selector the boot leaves
-+			 * (CRG30 reads 0x300 before anything claims it).  The core
-+			 * resets itself through its wrapper instead.
++			 * No clocks and no resets: this part's CRG30 holds
++			 * neither an enable nor a reset request for the VDH,
++			 * only the selector at bits 9:8 and the pulse-skipping
++			 * configuration at bits 17:12, and the block answers
++			 * with the selector the boot leaves (CRG30 reads 0x300
++			 * before anything claims it). The core resets itself
++			 * through its wrapper instead.
 +			 */
 +			reg = <0x8c30000 0x10000>;
 +			interrupts = <GIC_SPI 95 IRQ_TYPE_LEVEL_HIGH>;
@@ -632,14 +635,15 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
 +		venc: video-encoder@8c80000 {
 +			compatible = "hisilicon,hi3798mv200-venc";
 +			/*
-+			 * One window for the encoder core and, 0xf000 bytes in, its
-+			 * memory-management unit block -- the span the vendor's
-+			 * hardware layer maps is 0xf700 bytes.  Its board layer for
-+			 * this part enables CRG35 bits 0 and 1, the core and the AXI
-+			 * clock, and pulses bit 4 as the block's soft reset; bit 4 is
-+			 * where every CRG35 layout in the vendor tree puts that
-+			 * request, and bits 0 and 1 are the two enables the in-tree
-+			 * clock table already names.
++			 * One window for the encoder core and, 0xf000 bytes in,
++			 * its memory-management unit block -- the span the
++			 * vendor's hardware layer maps is 0xf700 bytes. Its
++			 * board layer for this part enables CRG35 bits 0 and 1,
++			 * the core and the AXI clock, and pulses bit 4 as the
++			 * block's soft reset; bit 4 is where every CRG35 layout
++			 * in the vendor tree puts that request, and bits 0 and
++			 * 1 are the two enables the in-tree clock table already
++			 * names.
 +			 */
 +			reg = <0x8c80000 0x10000>;
 +			interrupts = <GIC_SPI 101 IRQ_TYPE_LEVEL_HIGH>;
@@ -655,14 +659,14 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
 +			compatible = "hisilicon,hi3798mv200-vpss";
 +			/*
 +			 * The window the vendor's own hardware layer maps: its
-+			 * CP band runs to 0x344, the memory-accessor's statistics
-+			 * write address sits at 0x5010 and the block's own SMMU
-+			 * at 0xf000, so the span has to reach past all three
-+			 * in the vendor's register header.  The interrupt is the
-+			 * one the vendor's interrupt table names vpss0.
-+			 * CRG60 bit 0 clocks the block and bit 4 holds its reset;
-+			 * out of reset the block answers 0x4000 in VPSS_VERSION,
-+			 * measured on this board.
++			 * CP band runs to 0x344, the memory-accessor's
++			 * statistics write address sits at 0x5010 and the
++			 * block's own SMMU at 0xf000, so the span has to reach
++			 * past all three in the vendor's register header. The
++			 * interrupt is the one the vendor's interrupt table
++			 * names vpss0. CRG60 bit 0 clocks the block and bit 4
++			 * holds its reset; out of reset the block answers
++			 * 0x4000 in VPSS_VERSION, measured on this board.
 +			 */
 +			reg = <0x8cb0000 0x10000>;
 +			interrupts = <GIC_SPI 93 IRQ_TYPE_LEVEL_HIGH>;
@@ -677,10 +681,10 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
 +		vdp: display@8cc0000 {
 +			compatible = "hisilicon,hi3798mv200-vdp";
 +			/*
-+			 * The window the register file spans: the highest offset of
-+			 * the VDP unit is its MMU debug block at 0xf530. The vendor
-+			 * build takes this block's interrupt as INTID 122, which is
-+			 * this SPI 90.
++			 * The window the register file spans: the highest
++			 * offset of the VDP unit is its MMU debug block at
++			 * 0xf530. The vendor build takes this block's interrupt
++			 * as INTID 122, which is this SPI 90.
 +			 */
 +			reg = <0x8cc0000 0x10000>;
 +			interrupts = <GIC_SPI 90 IRQ_TYPE_LEVEL_HIGH>;
@@ -711,11 +715,11 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
 +			compatible = "hisilicon,hi3798mv200-aiao-i2s";
 +			reg = <0x8cd0000 0x10000>;
 +			/*
-+			 * HW_CAPABILITY says this part has three transmit ports and
-+			 * one receive port, and which transmit port reaches the HDMI
-+			 * transmitter stays unresolved until the display port lands.
-+			 * The vendor build takes the block's interrupt as INTID 116,
-+			 * which is this SPI 84.
++			 * HW_CAPABILITY says this part has three transmit ports
++			 * and one receive port, and which transmit port reaches
++			 * the HDMI transmitter stays unresolved until the
++			 * display port lands. The vendor build takes the
++			 * block's interrupt as INTID 116, which is this SPI 84.
 +			 */
 +			interrupts = <GIC_SPI 84 IRQ_TYPE_LEVEL_HIGH>;
 +			clocks = <&crg HI3798MV200_AIAO_CLK>,
@@ -729,12 +733,13 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
 +		hdmi: hdmi@8ce0000 {
 +			compatible = "hisilicon,hi3798mv200-hdmi";
 +			/*
-+			 * Two windows: the digital transmitter, whose register file
-+			 * reaches past its 8051 block at 0x1c000, and the analog PHY
-+			 * at 0x8d30000. The resets named by index below are CRG67's
-+			 * controller bus, controller and SSC requests and CRG68's
-+			 * TMDS request; CRG68's PHY request is pulsed by the driver
-+			 * along with each divider change.
++			 * Two windows: the digital transmitter, whose register
++			 * file reaches past its 8051 block at 0x1c000, and the
++			 * analog PHY at 0x8d30000. The resets named by index
++			 * below are CRG67's controller bus, controller and SSC
++			 * requests and CRG68's TMDS request; CRG68's PHY
++			 * request is pulsed by the driver along with each
++			 * divider change.
 +			 */
 +			reg = <0x8ce0000 0x20000>, <0x8d30000 0x1000>;
 +			reg-names = "tx", "phy";
@@ -764,13 +769,14 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
 +		gpu: gpu@9200000 {
 +			compatible = "hisilicon,hi3798mv200-mali", "arm,mali-450";
 +			/*
-+			 * 0x30000, not the boot code's 0x10000: lima's Mali-450 table
-+			 * puts l2_cache0 at offset 0x10000 and dlbu at 0x14000
-+			 * (drivers/gpu/drm/lima/lima_device.c:53 for l2_cache0 and
-+			 * :74 for dlbu), so a 64 KiB region ends exactly where the
-+			 * L2 registers begin, and lima_l2_cache_init() then faults on
-+			 * the first word past it.  Hi3798MV100's node uses 0x30000
-+			 * for the same reason.
++			 * 0x30000, not the boot code's 0x10000: lima's Mali-450
++			 * table puts l2_cache0 at offset 0x10000 and dlbu at
++			 * 0x14000 (drivers/gpu/drm/lima/lima_device.c:53 for
++			 * l2_cache0 and :74 for dlbu), so a 64 KiB region ends
++			 * exactly where the L2 registers begin, and
++			 * lima_l2_cache_init() then faults on the first word
++			 * past it. Hi3798MV100's node uses 0x30000 for the same
++			 * reason.
 +			 */
 +			reg = <0x9200000 0x30000>;
 +			/* One GIC line (SPI 94) carries every Mali source. */
@@ -855,10 +861,10 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
 +		/*
 +		 * The two host ports hang off one INNO PHY group whose port
 +		 * registers are mapped directly here: the vendor's clock driver
-+		 * names the window USB2_PHY01_REGBASE and reaches the second port
-+		 * at +0x400, and CRG47 bit 0 is the single reference gate covering
-+		 * both ports.  The phy needs no programming to bring a port up,
-+		 * so the port children only carry their resets.
++		 * names the window USB2_PHY01_REGBASE and reaches the second
++		 * port at +0x400, and CRG47 bit 0 is the single reference gate
++		 * covering both ports. The phy needs no programming to bring a
++		 * port up, so the port children only carry their resets.
 +		 */
 +		usb2_phy1: usb-phy@9865000 {
 +			compatible = "hisilicon,hi3798mv200-usb2-phy";

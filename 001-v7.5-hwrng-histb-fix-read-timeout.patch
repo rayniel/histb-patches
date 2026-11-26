@@ -1,4 +1,4 @@
-From 458b1958c84bf08635d1a035f5049173be4b72f8 Mon Sep 17 00:00:00 2001
+From 982407ca7dc15043a4897c3bd6e3b36309ae5825 Mon Sep 17 00:00:00 2001
 From: David Yang <mmyangfl@gmail.com>
 Date: Wed, 4 Nov 2026 19:41:04 +0800
 Subject: [PATCH] hwrng: histb - fix read timeout

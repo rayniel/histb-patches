@@ -1,4 +1,4 @@
-From 092982dfb27d41dd01ac31abac9448992520dff1 Mon Sep 17 00:00:00 2001
+From e14efa2f887e2c9bb9516ae65e8348cb9c4181fb Mon Sep 17 00:00:00 2001
 From: David Yang <mmyangfl@gmail.com>
 Date: Fri, 23 Oct 2026 10:06:54 +0800
 Subject: [PATCH 4/4] mtd: rawnand: add the Hisilicon hinfc610 NAND controller
@@ -31,8 +31,8 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
 ---
  drivers/mtd/nand/raw/Kconfig    |  13 +
  drivers/mtd/nand/raw/Makefile   |   1 +
- drivers/mtd/nand/raw/hinfc610.c | 899 ++++++++++++++++++++++++++++++++
- 3 files changed, 913 insertions(+)
+ drivers/mtd/nand/raw/hinfc610.c | 907 ++++++++++++++++++++++++++++++++
+ 3 files changed, 921 insertions(+)
  create mode 100644 drivers/mtd/nand/raw/hinfc610.c
 
 --- a/drivers/mtd/nand/raw/Kconfig
@@ -69,7 +69,7 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
  obj-$(CONFIG_MTD_NAND_MTK)		+= mtk_nand.o
 --- /dev/null
 +++ b/drivers/mtd/nand/raw/hinfc610.c
-@@ -0,0 +1,899 @@
+@@ -0,0 +1,907 @@
 +// SPDX-License-Identifier: GPL-2.0-or-later
 +/*
 + * Hisilicon NAND Flash Controller V610 driver
@@ -179,7 +179,9 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
 +#define HINFC610_VERSION			0x74
 +#define HINFC610_VERSION_610			0x610
 +
-+/* Spare-area map as the raw window read reports it; see hinfc610_ooblayout_ops. */
++/*
++ * Spare-area map as the raw window read reports it; see hinfc610_ooblayout_ops.
++ */
 +#define HINFC610_OOB_PARITY			2
 +#define HINFC610_OOB_FREE			30
 +#define HINFC610_OOB_FREE_LEN		30
@@ -272,24 +274,24 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
 +
 +/*
 + * Page and spare areas travel between the block and one DMA buffer of the
-+ * driver's, in either direction -- bit 1 of DMA_CTRL picks which. Completion
-+ * is polled rather than interrupted: the boot software keeps INTS_EN at zero
++ * driver's, in either direction -- bit 1 of DMA_CTRL picks which. Completion is
++ * polled rather than interrupted: the boot software keeps INTS_EN at zero
 + * (measured), and a finished transfer shows as DMA_START cleared, with DMA_DONE
 + * and any uncorrectable event latched in INTS. Both DMA addresses are loaded
 + * for a program too; the parity the spare area ends up holding is the engine's
 + * own, computed over the frame as it leaves.
 + *
-+ * The pointer is the start of the spare region and stays word-aligned: aimed two
-+ * bytes into it, a program put the caller's bytes at cells 30 and 31, then 34 and
-+ * 35, and left 0x00 in the half-words between (measured), so
-+ * the block takes this address a word at a time.
++ * The pointer is the start of the spare region and stays word-aligned: aimed
++ * two bytes into it, a program put the caller's bytes at cells 30 and 31, then
++ * 34 and 35, and left 0x00 in the half-words between (measured), so the block
++ * takes this address a word at a time.
 + *
 + * What it takes is not the cell order the caller names. A program of a spare
 + * holding 0xff at 0..1 and 0x33 through 30..59 left 0x33 at cells 0, 1 and at
 + * cells 30..57, and nothing above 57 (measured): the HINFC610_OOB_XFER bytes at
 + * this pointer go to the mark cells and then to the usable window, while the
-+ * engine fills 2..29 with its own parity. The command hook compacts the caller's
-+ * cell order into that shape before starting the transfer.
++ * engine fills 2..29 with its own parity. The command hook compacts the
++ * caller's cell order into that shape before starting the transfer.
 + */
 +static int hinfc610_dma_transfer(struct hinfc610_host *host, bool todev)
 +{
@@ -327,8 +329,8 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
 + * bytes), so its third row byte belongs in ADDRH; an erase carries no column,
 + * so its three row bytes all stay inside ADDRL and it is addr_cycle that tells
 + * the block to stop after three. Handing the high byte to ADDRH instead would
-+ * erase a different block than asked on a chip this big, and no low-offset
-+ * test would show it.
++ * erase a different block than asked on a chip this big, and no low-offset test
++ * would show it.
 + */
 +static void hinfc610_set_addr(struct nand_chip *chip, int column, int page_addr)
 +{
@@ -363,10 +365,10 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
 +}
 +
 +/*
-+ * Bring one whole frame -- page plus spare, column dropped -- into the
-+ * driver's buffer. The read latch uses it, and so does a program asked to
-+ * start beyond the data area: that one still writes the frame as a unit, so it
-+ * has to carry the current content along.
++ * Bring one whole frame -- page plus spare, column dropped -- into the driver's
++ * buffer. The read latch uses it, and so does a program asked to start beyond
++ * the data area: that one still writes the frame as a unit, so it has to carry
++ * the current content along.
 + */
 +static int hinfc610_read_frame(struct hinfc610_host *host)
 +{
@@ -382,8 +384,8 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
 +/*
 + * Read spare bytes straight off the device: no DMA, ECC cleared for the
 + * duration, the byte count in DATA_NUM and the bytes coming out of the data
-+ * window. The column is the one the device expects for the spare area, which
-+ * is why callers pass writesize plus the position inside the spare.
++ * window. The column is the one the device expects for the spare area, which is
++ * why callers pass writesize plus the position inside the spare.
 + */
 +static int hinfc610_read_raw(struct nand_chip *chip, int page, int column,
 +			     u8 *buf, size_t len)
@@ -478,12 +480,13 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
 +	case NAND_CMD_SEQIN:
 +		hinfc610_set_addr(chip, column, page_addr);
 +		/*
-+		 * The program that follows masks the column out of the address, so
-+		 * the frame goes out whole. A write asked to start in the spare area
-+		 * -- the bad-block marker is the one that matters -- therefore has to
-+		 * be laid over what the frame holds now, not over whatever the buffer
-+		 * happens to remember. An unreadable frame aborts the write through
-+		 * waitfunc, because the legacy cmdfunc hook returns nothing.
++		 * The program that follows masks the column out of the address,
++		 * so the frame goes out whole. A write asked to start in the
++		 * spare area -- the bad-block marker is the one that matters --
++		 * therefore has to be laid over what the frame holds now, not
++		 * over whatever the buffer happens to remember. An unreadable
++		 * frame aborts the write through waitfunc, because the legacy
++		 * cmdfunc hook returns nothing.
 +		 */
 +		if (column) {
 +			int ret;
@@ -504,11 +507,12 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
 +
 +	case NAND_CMD_PAGEPROG:
 +		/*
-+		 * A caller names spare bytes by their position in the cells; the block
-+		 * wants them compacted -- the cells below its parity window first, then
-+		 * the usable window, with nothing in between and the parity region left
-+		 * out because the engine writes it. memmove, because the two ranges meet
-+		 * in the middle of this region.
++		 * A caller names spare bytes by their position in the cells;
++		 * the block wants them compacted -- the cells below its parity
++		 * window first, then the usable window, with nothing in between
++		 * and the parity region left out because the engine writes it.
++		 * memmove, because the two ranges meet in the middle of this
++		 * region.
 +		 */
 +		spare = (u8 *)host->buffer + mtd->writesize;
 +		memmove(spare + HINFC610_OOB_PARITY, spare + HINFC610_OOB_FREE,
@@ -517,9 +521,9 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
 +		hinfc_write(host, host->addr_value[0] & 0xffff0000, HINFC610_ADDRL);
 +		hinfc_write(host, host->addr_value[1], HINFC610_ADDRH);
 +		/*
-+		 * Three command bytes, in the order the vendor sends them: take the
-+		 * frame, program it, then read the device status -- the block issues
-+		 * that last one itself.
++		 * Three command bytes, in the order the vendor sends them: take
++		 * the frame, program it, then read the device status -- the
++		 * block issues that last one itself.
 +		 */
 +		hinfc_write(host, HINFC610_CMD_PROGRAM, HINFC610_CMD);
 +		if (hinfc610_dma_transfer(host, true))
@@ -533,10 +537,11 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
 +
 +	case NAND_CMD_ERASE2:
 +		/*
-+		 * The erase runs with the ECC field cleared, as the vendor does, and
-+		 * leaves it cleared: the next frame read or program rewrites CON. Only
-+		 * ADDRL is loaded -- the three row bytes fit in it, and the
-+		 * address-cycle field is what stops the block after three.
++		 * The erase runs with the ECC field cleared, as the vendor
++		 * does, and leaves it cleared: the next frame read or program
++		 * rewrites CON. Only ADDRL is loaded -- the three row bytes fit
++		 * in it, and the address-cycle field is what stops the block
++		 * after three.
 +		 */
 +		hinfc610_set_con(host, false);
 +		hinfc_write(host, host->addr_value[0], HINFC610_ADDRL);
@@ -569,11 +574,11 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
 +}
 +
 +/*
-+ * The core's default wait for a controller on this legacy interface fetches
-+ * the status byte through read_buf, and read_buf answers from the DMA buffer
-+ * rather than from the device -- so the driver waits here instead: busy line
-+ * first, then its own status command, whose byte read_byte takes out of the
-+ * data window. A program or erase that failed earlier reports through the same
++ * The core's default wait for a controller on this legacy interface fetches the
++ * status byte through read_buf, and read_buf answers from the DMA buffer rather
++ * than from the device -- so the driver waits here instead: busy line first,
++ * then its own status command, whose byte read_byte takes out of the data
++ * window. A program or erase that failed earlier reports through the same
 + * channel.
 + */
 +static int hinfc610_waitfunc(struct nand_chip *chip)
@@ -608,9 +613,10 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
 +{
 +	struct hinfc610_host *host = nand_to_hinfc610(chip);
 +
-+	/* Nothing reaches the bus here: the frame is assembled in the DMA buffer
-+	 * and handed over by the program command. The core has already kept the
-+	 * offset and length inside page plus spare, which is the buffer's extent.
++	/* Nothing reaches the bus here: the frame is assembled in the DMA
++	 * buffer and handed over by the program command. The core has already
++	 * kept the offset and length inside page plus spare, which is the
++	 * buffer's extent.
 +	 */
 +	memcpy(host->buffer + host->offset, buf, len);
 +	host->offset += len;
@@ -660,13 +666,13 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
 +}
 +
 +/*
-+ * One frame, engine included: the data goes out first and the spare area
-+ * after it, under the ECC settings attach time installed. The parity the
-+ * spare ends up carrying is the engine's, so those positions do not matter.
-+ * The usable ones do: the frame goes out whole even when the caller supplied
-+ * data only, and position 0 of the spare is the factory bad-block mark, so a
-+ * write must not carry the previous page's bytes into it -- an erased spare
-+ * is filled in for that case instead.
++ * One frame, engine included: the data goes out first and the spare area after
++ * it, under the ECC settings attach time installed. The parity the spare ends
++ * up carrying is the engine's, so those positions do not matter. The usable
++ * ones do: the frame goes out whole even when the caller supplied data only,
++ * and position 0 of the spare is the factory bad-block mark, so a write must
++ * not carry the previous page's bytes into it -- an erased spare is filled in
++ * for that case instead.
 + */
 +static int hinfc610_write_page(struct nand_chip *chip, const uint8_t *buf,
 +			       int oob_required, int page)
@@ -708,15 +714,15 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
 +
 +/*
 + * Where the spare area goes on this block, measured rather than copied: a page
-+ * programmed with a known frame leaves twenty-eight non-erased bytes at offset 2
-+ * -- two steps of fourteen, exactly the engine's parity -- and everything the
-+ * caller supplied comes back at the position it was sent to, outside that window.
-+ * So parity sits at 2..29 here, not above the usable bytes as the vendor's own
-+ * table numbers them: that table describes the order the engine hands bytes to
-+ * its DMA buffer, and the raw window read -- the only way this driver looks at
-+ * the spare -- shows the device order, where those same bytes are 30..59. The
-+ * last four of the sixty-four physical bytes are never transferred by anything
-+ * measured here, so they are claimed by neither window.
++ * programmed with a known frame leaves twenty-eight non-erased bytes at offset
++ * 2 -- two steps of fourteen, exactly the engine's parity -- and everything the
++ * caller supplied comes back at the position it was sent to, outside that
++ * window. So parity sits at 2..29 here, not above the usable bytes as the
++ * vendor's own table numbers them: that table describes the order the engine
++ * hands bytes to its DMA buffer, and the raw window read -- the only way this
++ * driver looks at the spare -- shows the device order, where those same bytes
++ * are 30..59. The last four of the sixty-four physical bytes are never
++ * transferred by anything measured here, so they are claimed by neither window.
 + *
 + * The factory bad-block mark is at offset 0, which is also where the core looks
 + * on a page above 512 bytes (NAND_BBM_POS_LARGE). A byte written there is taken
@@ -777,9 +783,9 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
 +	}
 +
 +	/*
-+	 * One strength is implemented because it is the one this board has ever been
-+	 * read with: the vendor system's live CON carries ECCTYPE 1, and a request
-+	 * reaches the driver as the pair the device tree states.
++	 * One strength is implemented because it is the one this board has ever
++	 * been read with: the vendor system's live CON carries ECCTYPE 1, and a
++	 * request reaches the driver as the pair the device tree states.
 +	 */
 +	if (chip->ecc.size != 1024 || chip->ecc.strength != 8) {
 +		dev_err(host->dev,
@@ -790,15 +796,15 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
 +	}
 +
 +	/*
-+	 * The spare area is not fetched through the DMA that carries a page: with
-+	 * the engine active the block hands back the data area and keeps the parity
-+	 * for itself, so the buffer's spare half would only echo the previous
-+	 * transfer (measured: an erased block reported the parity of the page read
-+	 * before it, and a programmed one reported the 0xFF this driver had just
-+	 * filled in). Every spare byte a caller sees therefore comes from the raw
-+	 * window read below, which is also what the vendor's own bad-block check
-+	 * uses. The buffer still spans page plus spare because that is what a
-+	 * program sends.
++	 * The spare area is not fetched through the DMA that carries a page:
++	 * with the engine active the block hands back the data area and keeps
++	 * the parity for itself, so the buffer's spare half would only echo the
++	 * previous transfer (measured: an erased block reported the parity of
++	 * the page read before it, and a programmed one reported the 0xFF this
++	 * driver had just filled in). Every spare byte a caller sees therefore
++	 * comes from the raw window read below, which is also what the vendor's
++	 * own bad-block check uses. The buffer still spans page plus spare
++	 * because that is what a program sends.
 +	 */
 +	bufsize = mtd->writesize + mtd->oobsize;
 +	host->buffer = dmam_alloc_coherent(host->dev, bufsize, &host->buffer_dma,
@@ -806,8 +812,9 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
 +	if (!host->buffer)
 +		return -ENOMEM;
 +
-+	/* Erased from the start: a program sends the whole frame, and the bytes a
-+	 * caller did not supply should read as blank rather than as pool content.
++	/* Erased from the start: a program sends the whole frame, and the bytes
++	 * a caller did not supply should read as blank rather than as pool
++	 * content.
 +	 */
 +	memset(host->buffer, 0xff, bufsize);
 +
@@ -882,9 +889,9 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
 +
 +	/*
 +	 * Nothing the boot software left in this block is trusted: hold it in
-+	 * reset, release it, and configure from the reset state instead of on top of
-+	 * the hand-over state. The reset named by the node is the block's own
-+	 * soft reset request bit (nf_srst_req).
++	 * reset, release it, and configure from the reset state instead of on
++	 * top of the hand-over state. The reset named by the node is the
++	 * block's own soft reset request bit (nf_srst_req).
 +	 */
 +	ret = reset_control_assert(host->reset);
 +	if (ret)
@@ -895,17 +902,18 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
 +		return dev_err_probe(dev, ret, "failed to release the block reset\n");
 +
 +	/*
-+	 * Composed from scratch rather than inherited: the boot software leaves bit
-+	 * 7 set (measured 0x383) and neither vendor tree names it, so it is left
-+	 * out here.
++	 * Composed from scratch rather than inherited: the boot software leaves
++	 * bit 7 set (measured 0x383) and neither vendor tree names it, so it is
++	 * left out here.
 +	 *
 +	 * The page size is set here rather than after the chip has been found,
-+	 * because the identification commands run before that: with the field left
-+	 * at its reset value of zero the read-id comes back with nothing
++	 * because the identification commands run before that: with the field
++	 * left at its reset value of zero the read-id comes back with nothing
 +	 * recognisable in the window and the core says "nand: No NAND device
-+	 * found" (measured on this board), while the boot software has the field at
-+	 * 1 whenever it has touched the block. Only the ECC field is left cleared
-+	 * until attach time, since a read-id has to run without the engine.
++	 * found" (measured on this board), while the boot software has the
++	 * field at 1 whenever it has touched the block. Only the ECC field is
++	 * left cleared until attach time, since a read-id has to run without
++	 * the engine.
 +	 */
 +	con = HINFC610_CON_OP_MODE_NORMAL | HINFC610_CON_READY_BUSY_SEL |
 +	      FIELD_PREP(HINFC610_CON_PAGESIZE_MASK, HINFC610_CON_PAGESIZE_2K);

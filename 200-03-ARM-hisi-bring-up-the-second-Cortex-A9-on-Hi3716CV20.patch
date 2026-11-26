@@ -1,4 +1,4 @@
-From 61bcfc3e1a874fb1152d5bd6c372bd0378ff075f Mon Sep 17 00:00:00 2001
+From cde0cf007a912ce8168d7bc03736bce8712fb1a4 Mon Sep 17 00:00:00 2001
 From: David Yang <mmyangfl@gmail.com>
 Date: Wed, 21 Oct 2026 18:10:17 +0800
 Subject: [PATCH 3/4] ARM: hisi: bring up the second Cortex-A9 on Hi3716CV200
@@ -20,13 +20,13 @@ Add the cpu1 release path and the machine descriptor for the part.
 
 Signed-off-by: David Yang <mmyangfl@gmail.com>
 ---
- arch/arm/mach-hisi/hisilicon.c | 17 +++++++
+ arch/arm/mach-hisi/hisilicon.c | 16 +++++++
  arch/arm/mach-hisi/platsmp.c   | 85 ++++++++++++++++++++++++++++++++++
- 2 files changed, 102 insertions(+)
+ 2 files changed, 101 insertions(+)
 
 --- a/arch/arm/mach-hisi/hisilicon.c
 +++ b/arch/arm/mach-hisi/hisilicon.c
-@@ -59,3 +59,20 @@ static const char *const hi3798mv100_com
+@@ -59,3 +59,19 @@ static const char *const hi3798mv100_com
  DT_MACHINE_START(HI3798MV100, "HiSilicon Hi3798MV100 (Flattened Device Tree)")
  	.dt_compat	= hi3798mv100_compat,
  MACHINE_END
@@ -37,10 +37,9 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
 +};
 +
 +/*
-+ * Both aux fields are load-bearing: init_IRQ() only reaches
-+ * l2x0_of_init() when one of them is non-zero, and the integrated
-+ * L2C-310 is described in the DTB.  Forcing no bits leaves the
-+ * controller on the driver's own defaults.
++ * Both aux fields are load-bearing: init_IRQ() only reaches l2x0_of_init() when
++ * one of them is non-zero, and the integrated L2C-310 is described in the DTB.
++ * Forcing no bits leaves the controller on the driver's own defaults.
 + */
 +DT_MACHINE_START(HI3716CV200, "HiSilicon Hi3716CV200 (Flattened Device Tree)")
 +	.l2c_aux_val	= 0x0,
@@ -55,11 +54,11 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
  
 +/*
 + * Hi3716CV200 (2x Cortex-A9): no PSCI and no power controller firmware, so the
-+ * kernel releases the secondary core itself. Its reset vector is the first word of
-+ * the last SRAM page, and the vendor boot code leaves a two-word trampoline there
-+ * -- "ldr pc, [pc, #-4]" followed by the address to jump to -- which is the same
-+ * trick hix5hd2 above uses. Powering the core up is a PMC sequence and then one
-+ * CRG bit clears its reset, both taken from the vendor hotplug code
++ * kernel releases the secondary core itself. Its reset vector is the first word
++ * of the last SRAM page, and the vendor boot code leaves a two-word trampoline
++ * there -- "ldr pc, [pc, #-4]" followed by the address to jump to -- which is
++ * the same trick hix5hd2 above uses. Powering the core up is a PMC sequence and
++ * then one CRG bit clears its reset, both taken from the vendor hotplug code
 + * (s40_scu_power_up()) and platform.h for this chip.
 + */
 +#define HI3716CV200_SRAM_BOOT_ADDR		0xffff0000

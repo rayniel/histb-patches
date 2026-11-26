@@ -1,4 +1,4 @@
-From d1f968f4c593530f881254b7a8ef8096e39a5e10 Mon Sep 17 00:00:00 2001
+From a929cfcd212ead9ebe6a439fe7868cfad41a5309 Mon Sep 17 00:00:00 2001
 From: David Yang <mmyangfl@gmail.com>
 Date: Tue, 27 Oct 2026 06:41:30 +0800
 Subject: [PATCH 3/3] net: mdio: hisi-femac: take the MDIO clock optionally
@@ -12,8 +12,8 @@ elsewhere.
 
 Signed-off-by: David Yang <mmyangfl@gmail.com>
 ---
- drivers/net/mdio/mdio-hisi-femac.c | 19 ++++++++-----------
- 1 file changed, 8 insertions(+), 11 deletions(-)
+ drivers/net/mdio/mdio-hisi-femac.c | 20 +++++++++-----------
+ 1 file changed, 9 insertions(+), 11 deletions(-)
 
 --- a/drivers/net/mdio/mdio-hisi-femac.c
 +++ b/drivers/net/mdio/mdio-hisi-femac.c
@@ -27,15 +27,16 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
  };
  
  static int hisi_femac_mdio_wait_ready(struct hisi_femac_mdio_data *data)
-@@ -93,26 +93,25 @@ static int hisi_femac_mdio_probe(struct
+@@ -93,26 +93,26 @@ static int hisi_femac_mdio_probe(struct
  		goto err_out_free_mdiobus;
  	}
  
 -	data->clk = devm_clk_get(&pdev->dev, NULL);
 +	/*
-+	 * hi3798mv100 keeps the PHY-side clock on this node; hi3798mv200 has it in
-+	 * the MAC node instead and writes no cell here, so it is optional. The bus
-+	 * stops answering its FINISH poll without it on the mv100 silicon.
++	 * hi3798mv100 keeps the PHY-side clock on this node; hi3798mv200 has it
++	 * in the MAC node instead and writes no cell here, so it is optional.
++	 * The bus stops answering its FINISH poll without it on the mv100
++	 * silicon.
 +	 */
 +	data->clk = devm_clk_get_optional_enabled(&pdev->dev, NULL);
  	if (IS_ERR(data->clk)) {
@@ -61,7 +62,7 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
  err_out_free_mdiobus:
  	mdiobus_free(bus);
  	return ret;
-@@ -121,10 +120,8 @@ err_out_free_mdiobus:
+@@ -121,10 +121,8 @@ err_out_free_mdiobus:
  static void hisi_femac_mdio_remove(struct platform_device *pdev)
  {
  	struct mii_bus *bus = platform_get_drvdata(pdev);

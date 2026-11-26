@@ -1,4 +1,4 @@
-From 435c379d2cde3e1e478490f39e595277fd0b4fa7 Mon Sep 17 00:00:00 2001
+From 2fe8cfaac8c7339a3b7a002f9573f38dcdd53a63 Mon Sep 17 00:00:00 2001
 From: David Yang <mmyangfl@gmail.com>
 Date: Tue, 3 Nov 2026 14:41:30 +0800
 Subject: [PATCH 7/10] media: histb-vdec: add V5R6 HEVC support
@@ -540,8 +540,8 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
 + *
 + * Without start codes the submitted bytes are the slice NALs end to end, and
 + * each control's bit_size delimits its own. With Annex-B start codes the units
-+ * have to be located first: only VCL units get a slot, and a unit ends where the
-+ * next start code begins.
++ * have to be located first: only VCL units get a slot, and a unit ends where
++ * the next start code begins.
 + */
 +static int histb_vdec_v5_hevc_copy_stream(struct histb_vdec_v5 *dec,
 +					struct histb_vdec_v5_hevc *hevc,
@@ -791,10 +791,10 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
 +
 +	/*
 +	 * The neighbour-history areas. This generation's own map puts the
-+	 * motion-history top and left, the reconstructed-top image and the
-+	 * tile map in named pool areas, several of which share a span at
-+	 * different times; the ones a picture writes at once are kept apart by
-+	 * the per-picture table block, as the H.264 path does.
++	 * motion-history top and left, the reconstructed-top image and the tile
++	 * map in named pool areas, several of which share a span at different
++	 * times; the ones a picture writes at once are kept apart by the
++	 * per-picture table block, as the H.264 path does.
 +	 */
 +	pic[4] = 0;
 +	pic[5] = histb_vdec_v5_hevc_pool_addr(dec, V5R6_TBL_PMV_TOP);

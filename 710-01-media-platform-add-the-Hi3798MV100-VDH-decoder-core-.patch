@@ -1,4 +1,4 @@
-From 46ee0576e5a0addf9707445040d2bf344dd150a4 Mon Sep 17 00:00:00 2001
+From 14be4b7bd6c4a0e7b7f141faa8287b171ee70182 Mon Sep 17 00:00:00 2001
 From: David Yang <mmyangfl@gmail.com>
 Date: Tue, 27 Oct 2026 17:43:47 +0800
 Subject: [PATCH 1/10] media: platform: add the Hi3798MV100 VDH decoder core
@@ -26,16 +26,16 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
  drivers/media/platform/hisilicon/Makefile     |    1 +
  .../platform/hisilicon/histb-vdec/Kconfig     |   27 +
  .../platform/hisilicon/histb-vdec/Makefile    |    7 +
- .../hisilicon/histb-vdec/histb_vdec_core.c    | 1064 +++++++++++
+ .../hisilicon/histb-vdec/histb_vdec_core.c    | 1066 +++++++++++
  .../hisilicon/histb-vdec/histb_vdec_core.h    |  217 +++
  .../hisilicon/histb-vdec/histb_vdec_v2.h      |  414 +++++
- .../hisilicon/histb-vdec/histb_vdec_v2_drv.c  | 1144 ++++++++++++
+ .../hisilicon/histb-vdec/histb_vdec_v2_drv.c  | 1149 ++++++++++++
  .../hisilicon/histb-vdec/histb_vdec_v2_h264.c | 1607 +++++++++++++++++
  .../hisilicon/histb-vdec/histb_vdec_v2_hw.c   |  133 ++
- .../hisilicon/histb-vdec/histb_vdec_v2_regs.h |  156 ++
+ .../hisilicon/histb-vdec/histb_vdec_v2_regs.h |  154 ++
  .../histb-vdec/histb_vdec_v2_tables_h264.h    |  204 +++
  .../histb-vdec/histb_vdec_v2_tables_hevc.h    |   60 +
- 13 files changed, 5035 insertions(+)
+ 13 files changed, 5040 insertions(+)
  create mode 100644 drivers/media/platform/hisilicon/histb-vdec/Kconfig
  create mode 100644 drivers/media/platform/hisilicon/histb-vdec/Makefile
  create mode 100644 drivers/media/platform/hisilicon/histb-vdec/histb_vdec_core.c
@@ -108,17 +108,17 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
 +histb-vdec-y += histb_vdec_v2_h264.o
 --- /dev/null
 +++ b/drivers/media/platform/hisilicon/histb-vdec/histb_vdec_core.c
-@@ -0,0 +1,1064 @@
+@@ -0,0 +1,1066 @@
 +// SPDX-License-Identifier: GPL-2.0-or-later
 +/*
 + * V4L2 mem2mem core of the HiSilicon HiSTB stateless video decoders.
 + *
 + * Userspace hands in fully parsed syntax through request controls; one job is
 + * one OUTPUT (coded slice data) and one CAPTURE (a linear frame the backend
-+ * detiled from its own surface) buffer.  What lives here is everything the two
++ * detiled from its own surface) buffer. What lives here is everything the two
 + * generations do the same way: the video node and its media entity, format
 + * negotiation against the generation's own list, the vb2 queues, the control
-+ * handler and request validation.  The message ABI, the launch, the interrupt,
++ * handler and request validation. The message ABI, the launch, the interrupt,
 + * the surface geometry and the clock/reset glue stay with the backends.
 + */
 +
@@ -613,7 +613,9 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
 +		v4l2_m2m_buf_done(vbuf, state);
 +	}
 +
-+	/* A buffer the mem2mem lists no longer carry is still ours to return. */
++	/*
++	 * A buffer the mem2mem lists no longer carry is still ours to return.
++	 */
 +	for (i = 0; i < vb2_get_num_buffers(q); i++) {
 +		struct vb2_buffer *vb = vb2_get_buffer(q, i);
 +
@@ -989,8 +991,8 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
 +
 +	/*
 +	 * The mem2mem core creates the decoder entity and the device-node link;
-+	 * without them the media node has an empty topology and userspace cannot
-+	 * tie /dev/video0 to /dev/media0.
++	 * without them the media node has an empty topology and userspace
++	 * cannot tie /dev/video0 to /dev/media0.
 +	 */
 +	ret = v4l2_m2m_register_media_controller(common->m2m_dev, vdev,
 +						 MEDIA_ENT_F_PROC_VIDEO_DECODER);
@@ -1063,10 +1065,10 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
 +	struct dma_buf *dbuf = vb->planes[0].dbuf;
 +
 +	/*
-+	 * The bitstream may have been written by whoever exported the plane, and
-+	 * videobuf2 does not bracket a driver's CPU use of it, so the window
-+	 * belongs here. A plane this device allocated itself carries no dma_buf
-+	 * and has nothing to sync.
++	 * The bitstream may have been written by whoever exported the plane,
++	 * and videobuf2 does not bracket a driver's CPU use of it, so the
++	 * window belongs here. A plane this device allocated itself carries no
++	 * dma_buf and has nothing to sync.
 +	 */
 +	if (dbuf)
 +		return dma_buf_begin_cpu_access(dbuf, DMA_FROM_DEVICE);
@@ -1238,9 +1240,9 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
 +};
 +
 +/*
-+ * Prefix every backend context has to start with.  The core allocates it and
-+ * the backend's own structure follows it in the same allocation, so the
-+ * protocol sources keep addressing their fields by name.
++ * Prefix every backend context has to start with. The core allocates it and the
++ * backend's own structure follows it in the same allocation, so the protocol
++ * sources keep addressing their fields by name.
 + */
 +struct histb_vdec_core_ctx {
 +	struct v4l2_fh			fh;
@@ -1395,14 +1397,14 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
 +#endif /* __HISTB_VDEC_CORE_H__ */
 --- /dev/null
 +++ b/drivers/media/platform/hisilicon/histb-vdec/histb_vdec_v2_drv.c
-@@ -0,0 +1,1144 @@
+@@ -0,0 +1,1149 @@
 +// SPDX-License-Identifier: GPL-2.0-or-later
 +/*
 + * HiSilicon Hi3798MV100 / Hi3716CV200 stateless decoder backend.
 + *
 + * This generation decodes out of the VDM message pool: the protocol sources
 + * pack the parsed syntax into fixed message slots, the VDM is programmed and
-+ * the doorbell rung, and a threaded interrupt finishes the frame.  The V4L2
++ * the doorbell rung, and a threaded interrupt finishes the frame. The V4L2
 + * node, the queues and the request validation live in histb_vdec_core.c.
 + */
 +
@@ -1637,7 +1639,9 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
 +	uv = frame->stride * ALIGN(frame->lines, 32) +
 +	     16 * ALIGN(frame->lines, 32);
 +	src = frame->va;
-+	/* The CPU writes this plane; whoever imported it reads it afterwards. */
++	/*
++	 * The CPU writes this plane; whoever imported it reads it afterwards.
++	 */
 +	if (dbuf && dma_buf_begin_cpu_access(dbuf, DMA_TO_DEVICE))
 +		goto no_frame;
 +
@@ -1811,11 +1815,11 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
 +	/*
 +	 * One 4-word report per slice; word 2 is the last macroblock the slice
 +	 * covered (measured: a 300-MB picture reports 0x12b, and a stream cut
-+	 * mid-slice reports the shorter end). Coverage is judged whenever the front
-+	 * end reports a macroblock total, and a frame whose reports stop short is
-+	 * always recovered from below; only for MPEG-2 does it also decide what the
-+	 * client is told, because that front end raises DEC_ERR on pictures this
-+	 * check can prove complete.
++	 * mid-slice reports the shorter end). Coverage is judged whenever the
++	 * front end reports a macroblock total, and a frame whose reports stop
++	 * short is always recovered from below; only for MPEG-2 does it also
++	 * decide what the client is told, because that front end raises DEC_ERR
++	 * on pictures this check can prove complete.
 +	 */
 +	short_cov = false;
 +	if (dev->mb_total && slices) {
@@ -1842,13 +1846,13 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
 +	}
 +
 +	/*
-+	 * A picture the engine flagged leaves the VDM pipeline in a state the next
-+	 * frame cannot be programmed out of: measured on the board, an MPEG-2
-+	 * picture that ended with DEC_ERR set made every subsequent frame hang
-+	 * (H.264 alone 4/4 clean, H.264 right after one MPEG-2 picture 8/8 timed
-+	 * out with the engine not reading a single macroblock), and only the CRG
-+	 * reset recovered it. Reset here so an errored stream cannot poison the
-+	 * next job, whatever opened it.
++	 * A picture the engine flagged leaves the VDM pipeline in a state the
++	 * next frame cannot be programmed out of: measured on the board, an
++	 * MPEG-2 picture that ended with DEC_ERR set made every subsequent
++	 * frame hang (H.264 alone 4/4 clean, H.264 right after one MPEG-2
++	 * picture 8/8 timed out with the engine not reading a single
++	 * macroblock), and only the CRG reset recovered it. Reset here so an
++	 * errored stream cannot poison the next job, whatever opened it.
 +	 */
 +	if ((state & VDM_STATE_DEC_ERR) || short_cov) {
 +		if (!((struct histb_vdec_ctx *)job.ctx)->diag_reported) {
@@ -1860,11 +1864,12 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
 +
 +	/*
 +	 * The engine raises DEC_ERR on pictures whose data ends exactly at the
-+	 * declared length even when every macroblock was decoded; measured on the
-+	 * board, an MPEG-2 picture carrying the bit still matches a software decode
-+	 * in luma (MSE 4, corr 0.9993). For the protocols whose front end reports a
-+	 * macroblock total (MPEG-1/2) coverage decides delivery and the bit alone is
-+	 * not a failure; the other front ends keep the old rule.
++	 * declared length even when every macroblock was decoded; measured on
++	 * the board, an MPEG-2 picture carrying the bit still matches a
++	 * software decode in luma (MSE 4, corr 0.9993). For the protocols whose
++	 * front end reports a macroblock total (MPEG-1/2) coverage decides
++	 * delivery and the bit alone is not a failure; the other front ends
++	 * keep the old rule.
 +	 */
 +	if (dev->mb_total && slices &&
 +	    job.ctx->desc->vidstd == HISTB_VIDSTD_MPEG2)
@@ -1982,9 +1987,9 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
 +	/*
 +	 * Apply the controls attached to the source buffer's request; the
 +	 * request is completed right away because the message assembly below
-+	 * has already consumed the control values.
++	 * has already consumed the control values. The front end reports the
++	 * macroblocks it submitted, if it knows.
 +	 */
-+	/* The front end reports the macroblocks it submitted, if it knows. */
 +	dev->mb_total = 0;
 +	ret = v4l2_ctrl_request_setup(src->vb2_buf.req_obj.req,
 +				      &ctx->ctrl_hdl);
@@ -1997,8 +2002,8 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
 +
 +	/*
 +	 * The protocol front ends walks the bitstream with the CPU to pack the
-+	 * message slots, so the whole of that walk goes inside one access window
-+	 * on the source plane.
++	 * message slots, so the whole of that walk goes inside one access
++	 * window on the source plane.
 +	 */
 +	ret = histb_vdec_src_cpu_begin(&src->vb2_buf);
 +	if (ret) {
@@ -2060,9 +2065,9 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
 +
 +	/*
 +	 * hw_lock keeps the claim from landing in the middle of device_run's
-+	 * assembly: the job is marked running before the registers are written, so
-+	 * without it the reset below could interleave with those writes and the
-+	 * doorbell could still be rung afterwards.
++	 * assembly: the job is marked running before the registers are written,
++	 * so without it the reset below could interleave with those writes and
++	 * the doorbell could still be rung afterwards.
 +	 */
 +	mutex_lock(&dev->hw_lock);
 +	got = histb_vdec_job_take(dev, &job);
@@ -2267,7 +2272,9 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
 +	if (ret)
 +		return ret;
 +	vb2_dma_contig_set_max_seg_size(dev->memdev, DMA_BIT_MASK(32));
-+	/* Exported buffers retain their allocator even after unbind and rebind. */
++	/*
++	 * Exported buffers retain their allocator even after unbind and rebind.
++	 */
 +	ret = devm_of_reserved_mem_device_init(dev->memdev);
 +	if (ret && ret != -ENODEV) {
 +		dev_err(&pdev->dev, "failed to bind reserved memory\n");
@@ -2392,9 +2399,9 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
 +
 +	/*
 +	 * The message words carry the bitstream start in one 32-bit field
-+	 * (lower_32_bits), so a plane that ends above 4 GiB would be read from a
-+	 * truncated address. This device's mask keeps its own allocations inside
-+	 * that window; say it here rather than rely on the mask alone.
++	 * (lower_32_bits), so a plane that ends above 4 GiB would be read from
++	 * a truncated address. This device's mask keeps its own allocations
++	 * inside that window; say it here rather than rely on the mask alone.
 +	 */
 +	if ((u64)dma + vb2_plane_size(vb, 0) - 1 > DMA_BIT_MASK(32))
 +		return -ERANGE;
@@ -2406,8 +2413,8 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
 +{
 +	/*
 +	 * An H.264 picture one macroblock column wide cannot be delivered at
-+	 * all: the shared luma write path needs two macroblock columns, measured
-+	 * on the board with a 32-wide stream declared as one column.
++	 * all: the shared luma write path needs two macroblock columns,
++	 * measured on the board with a 32-wide stream declared as one column.
 +	 */
 +	return fourcc == V4L2_PIX_FMT_H264_SLICE ? 32 : 16;
 +}
@@ -2433,8 +2440,8 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
 +	if (V4L2_TYPE_IS_OUTPUT(q->type) && histb_vdec_v2_ops(ctx)->stop)
 +		histb_vdec_v2_ops(ctx)->stop(ctx);
 +
-+	/* With the stream stopped no dpb index survives, so neither do the
-+	 * tile frames that stood in for the client buffers.
++	/* With the stream stopped no dpb index survives, so neither do the tile
++	 * frames that stood in for the client buffers.
 +	 */
 +	histb_vdec_frames_free(ctx);
 +}
@@ -2553,8 +2560,8 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
 + * packs them into the hardware's downstream message pool, programs the VDM
 + * registers and rings the doorbell. Frame storage uses a table+index model:
 + * capture buffers are registered by index and referenced by id from the message
-+ * pool. The engine writes 16x16-tiled NV21 frames; CAPTURE is linear and
-+ * each dpb index keeps such a tile frame internally (see histb_vdec_frame).
++ * pool. The engine writes 16x16-tiled NV21 frames; CAPTURE is linear and each
++ * dpb index keeps such a tile frame internally (see histb_vdec_frame).
 + *
 + * The register layouts, message slot encodings and buffer geometries recorded
 + * below were derived from the vendor decoder firmware and then checked against
@@ -2677,12 +2684,12 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
 +}
 +
 +/*
-+ * Frame-buffer geometry of the 1D (tiled) write path, measured on the board
-+ * and matched to the geometry the firmware programs for H.264. The VDM writes
-+ * tiles of 256 bytes by 16 picture rows: inside a band the line pitch is the
-+ * tile width, VDM_YSTRIDE_1D carries the pitch *between* bands, and the chroma
-+ * tiles start behind the whole luma band array plus a per-picture 1D area. The
-+ * band count rounds up to an even number because field coding reserves a pair.
++ * Frame-buffer geometry of the 1D (tiled) write path, measured on the board and
++ * matched to the geometry the firmware programs for H.264. The VDM writes tiles
++ * of 256 bytes by 16 picture rows: inside a band the line pitch is the tile
++ * width, VDM_YSTRIDE_1D carries the pitch *between* bands, and the chroma tiles
++ * start behind the whole luma band array plus a per-picture 1D area. The band
++ * count rounds up to an even number because field coding reserves a pair.
 + */
 +static inline unsigned int histb_vdec_band_bytes(unsigned int tile_stride)
 +{
@@ -2811,8 +2818,8 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
 +
 +	struct histb_vdec_frame	frame[HISTB_VDEC_MAX_DPB_SLOTS];
 +
-+	/* MPEG-2 front end: the submitted stream carries no sequence
-+	 * extension, so the block has to be told MPEG-1 syntax.
++	/* MPEG-2 front end: the submitted stream carries no sequence extension,
++	 * so the block has to be told MPEG-1 syntax.
 +	 */
 +	bool			mpeg1;
 +
@@ -3005,8 +3012,7 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
 + * macroblocks, 32 bytes per macroblock, 128-byte aligned. The top half of a
 + * slot holds one field's worth of motion vectors, the bottom half the other;
 + * field pictures reach the second half at an offset of half the slot size.
-+ */
-+/*
++ *
 + * The collocated bottom-field half of a PMV slot is deliberately not
 + * programmed: writing base + half the slot size there was measured on the board
 + * and changed nothing (10 of 50 pictures correct either way), so the engine
@@ -3364,9 +3370,9 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
 + *
 + * Board-measured, and the reason this stays shaped like the firmware's rather
 + * than like the uAPI: with the key switched between bare apc (word D36 reads
-+ * 0x00000020 for tx_m2) and 2 * apc + field (0x00008400) - both forms read
-+ * back from the live message - the decoded pixels do not move at all, four
-+ * frames each. The engine indexes references through the 5-bit list slots the
++ * 0x00000020 for tx_m2) and 2 * apc + field (0x00008400) - both forms read back
++ * from the live message - the decoded pixels do not move at all, four frames
++ * each. The engine indexes references through the 5-bit list slots the
 + * macroblock layer carries, not through this map.
 + */
 +static void histb_h264_pack_apc_ref_idx(u32 *slot,
@@ -3763,8 +3769,9 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
 +	unsigned int lines = run->buf_lines;
 +	unsigned int i;
 +
-+	/* decoded macroblock budget: the field counts MBs minus one */
 +	/*
++	 * decoded macroblock budget: the field counts MBs minus one
++	 *
 +	 * The firmware's CFG0 build ends by setting bit 30 (the
 +	 * quantiser-matrix load) and bit 24 (the coefficient-index detect) on
 +	 * byte 3 of the word, and by clearing bit 23 and bit 25. Without bit 24
@@ -4481,10 +4488,10 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
 +			return -EINVAL;
 +		/*
 +		 * CABAC starts the segment at the next byte boundary (see
-+		 * histb_h264_assemble_slice()), so a header ending inside the last
-+		 * seven bits of the segment leaves nothing behind that rounding and
-+		 * the u32 length wraps. Refuse it, as the HEVC path does for the
-+		 * same shape.
++		 * histb_h264_assemble_slice()), so a header ending inside the
++		 * last seven bits of the segment leaves nothing behind that
++		 * rounding and the u32 length wraps. Refuse it, as the HEVC
++		 * path does for the same shape.
 +		 */
 +		if (run->pps->flags & V4L2_H264_PPS_FLAG_ENTROPY_CODING_MODE &&
 +		    ALIGN(nal_bit + run->slices[i].header_bit_size, 8) >= next_bit)
@@ -4705,15 +4712,14 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
 +
 --- /dev/null
 +++ b/drivers/media/platform/hisilicon/histb-vdec/histb_vdec_v2_regs.h
-@@ -0,0 +1,156 @@
+@@ -0,0 +1,154 @@
 +/* SPDX-License-Identifier: GPL-2.0-or-later */
 +/*
-+ * Register definitions for the HiSilicon VDH v2 video decoder: the
-+ * Hi3716CV200 (HiVDHV200R004) and Hi3798MV100 (HiVDHV300R001) parts, whose
-+ * register files the vendor headers hold identical for every offset this
-+ * driver names. Derived from the vendor firmware's register description
-+ * headers and cross-checked against the firmware's own assembly and the
-+ * hardware.
++ * Register definitions for the HiSilicon VDH v2 video decoder: the Hi3716CV200
++ * (HiVDHV200R004) and Hi3798MV100 (HiVDHV300R001) parts, whose register files
++ * the vendor headers hold identical for every offset this driver names. Derived
++ * from the vendor firmware's register description headers and cross-checked
++ * against the firmware's own assembly and the hardware.
 + */
 +#ifndef HISTB_VDEC_REGS_H
 +#define HISTB_VDEC_REGS_H
@@ -4811,12 +4817,11 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
 +#define VDM_SED_LAST			0x10f0
 +
 +/*
-+ * VDEC global registers inside the SCD block at 0xF8C3C000. The decoder
-+ * data path does not use the SCD. The firmware pokes these registers
-+ * around its VDM starts, and the live paths here follow it for the VDH
-+ * gate on every picture (histb_vdec_hw.c) and for the MPEG-4 width bit of
-+ * EMAR_ID (histb_vdec_mpeg4.c); AVS_FLAG and SELRST are not written by any
-+ * live path.
++ * VDEC global registers inside the SCD block at 0xF8C3C000. The decoder data
++ * path does not use the SCD. The firmware pokes these registers around its VDM
++ * starts, and the live paths here follow it for the VDH gate on every picture
++ * (histb_vdec_hw.c) and for the MPEG-4 width bit of EMAR_ID
++ * (histb_vdec_mpeg4.c); AVS_FLAG and SELRST are not written by any live path.
 + */
 +#define SCD_AVS_FLAG			0x000
 +#define SCD_EMAR_ID			0x004

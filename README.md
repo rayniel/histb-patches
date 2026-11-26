@@ -2,10 +2,11 @@
 
 Out-of-tree patch series for the HiSilicon STB platforms (Hi3798MV100 /
 Hi3716CV200 / Hi3798MV200 / Hi3798MV200H). The patch files here are the
-source of truth, a git branch is not. The `series` file is tracked in git and
-lists every patch by its store-root file name; there are no bucket
-directories. Kernel trees are disposable and are extracted from the baseline
-commit named in `baseline`.
+source of truth, a git branch is not. The `series` file is not tracked - it is
+the sorted list of the `*.patch` files here (`ls *.patch > series` rebuilds it
+in a fresh clone) - and names every patch by its store-root file name; there
+are no bucket directories. Kernel trees are disposable and are extracted from
+the baseline commit named in `baseline`.
 
 This file states only what is specific to this store - layout, class order,
 numbering and the grouping decisions. quilt itself is documented by quilt.
@@ -16,7 +17,7 @@ separate upstreaming process.
 ## Layout
 
 ```
-series              the order patches apply in (flat file names, tracked)
+series              the order patches apply in (ls *.patch, not tracked)
 baseline            kernel version + commit every patch applies to
 quilt.conf          --fuzz=0, -p ab refresh, and QUILT_PATCHES pointing here
 *.patch             every patch, flat in this root

@@ -1,4 +1,4 @@
-From 44f36936f8a07841dc8d7e1043eda2eaf6eacfe3 Mon Sep 17 00:00:00 2001
+From 0078b3d00b7a10637c62950a2b60c79e0359e0c1 Mon Sep 17 00:00:00 2001
 From: David Yang <mmyangfl@gmail.com>
 Date: Thu, 12 Nov 2026 09:12:00 +0800
 Subject: [PATCH 3/10] media: histb-vdec: add V2 HEVC support
@@ -43,9 +43,9 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
 + * Hi3716CV200 runs an older VDH generation than Hi3798MV100. Its register
 + * offsets and every message block this driver programs are the same, but HEVC
 + * is missing outright: that generation has no HEVC header at all, its report
-+ * word keeps the two CTB-size bits reserved, and the chip's own capability
-+ * list is the Hi3798MV100 list without HEVC. So this list is the one above
-+ * minus HEVC, and the first entry stays the default fourcc for both.
++ * word keeps the two CTB-size bits reserved, and the chip's own capability list
++ * is the Hi3798MV100 list without HEVC. So this list is the one above minus
++ * HEVC, and the first entry stays the default fourcc for both.
 + */
  static const histb_vdec_fmt_desc *const histb_vdec_fmt_list_cv200[] = {
  	&histb_vdec_h264_fmt,
@@ -57,8 +57,8 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
 +/*
 + * Hi3798MV100 (VDH HiVDHV300R001) stateless HEVC decoder.
 + *
-+ * HEVC is a V3 addition: the Hi3716CV200 part (HiVDHV200R004) has no HEVC
-+ * path, so this front end is registered for Hi3798MV100 only.
++ * HEVC is a V3 addition: the Hi3716CV200 part (HiVDHV200R004) has no HEVC path,
++ * so this front end is registered for Hi3798MV100 only.
 + *
 + * One job decodes one frame: the picture slot of the message pool carries the
 + * frame-level state (POC, DPB address and POC tables, CABAC context table
@@ -529,7 +529,8 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
 +	unsigned int end_ctb, i;
 +	/*
 +	 * Tiles are refused in histb_vdec_hevc_run, so every picture reaching
-+	 * here is untiled and the tile-scan and raster-scan CTB orders coincide.
++	 * here is untiled and the tile-scan and raster-scan CTB orders
++	 * coincide.
 +	 */
 +	unsigned int tile_addr = slice->slice_segment_addr;
 +	bool is_low_delay;
@@ -687,10 +688,10 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
 +	/*
 +	 * The declared length stops at the last coded bit: rbsp_trailing_bits
 +	 * is byte alignment, not slice data (histb_vdec_trail_zero_bits(), same
-+	 * as the other codecs). Leaving it in does not only set the error flag
-+	 * -- the engine also decodes a few CTB columns from stale band state:
-+	 * with the untrimmed length r2 reaches 5/12 byte-exact frames, bs1
-+	 * 10/12 and 512x240 0/12, all 12/12 once the trailing bits are
++	 * as the other codecs). Leaving it in does not only set the error
++	 * flag -- the engine also decodes a few CTB columns from stale band
++	 * state: with the untrimmed length r2 reaches 5/12 byte-exact frames,
++	 * bs1 10/12 and 512x240 0/12, all 12/12 once the trailing bits are
 +	 * trimmed.
 +	 */
 +	{
@@ -773,10 +774,9 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
 +		slot[23] = lower_32_bits(hevc->pmv_dma[col_pmv]);
 +	}
 +
-+	/* D8/D9 carry the slice's start CTB in raster order and the
-+	 * coordinates derived from it; D10 carries the same value in tile
-+	 * order. For the untiled pictures this driver accepts the two orders
-+	 * are equal.
++	/* D8/D9 carry the slice's start CTB in raster order and the coordinates
++	 * derived from it; D10 carries the same value in tile order. For the
++	 * untiled pictures this driver accepts the two orders are equal.
 +	 */
 +	slot[8] = tile_addr;
 +	slot[9] = ((tile_addr / run->width_ctbs) << 16) |
@@ -1091,11 +1091,11 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
 +	/*
 +	 * Tiled pictures are refused: with V4L2_HEVC_PPS_FLAG_TILES_ENABLED the
 +	 * engine stops after a partial first frame for every grid shape tried
-+	 * on the board, whether or not the tile info image is written. Accepting
-+	 * them would need the raster/tile address split the vendor applies, but
-+	 * both local encoders emit a single slice per tiled picture, where the
-+	 * two orders coincide, so the corpus cannot exercise the split and the
-+	 * refusal is the delivered disposition.
++	 * on the board, whether or not the tile info image is written.
++	 * Accepting them would need the raster/tile address split the vendor
++	 * applies, but both local encoders emit a single slice per tiled
++	 * picture, where the two orders coincide, so the corpus cannot exercise
++	 * the split and the refusal is the delivered disposition.
 +	 */
 +	if (run.pps->flags & V4L2_HEVC_PPS_FLAG_TILES_ENABLED)
 +		return -EINVAL;
@@ -1147,10 +1147,10 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
 +	 * there is no span to hand the engine and no end to bound any slice's
 +	 * declared length by. Padding the declaration is not an option: the VDM
 +	 * decodes the bytes it is given and does not re-synchronise on its own
-+	 * (histb_h264_pack_rbsp carries the measurement that shows
-+	 * it), so an empty span cannot be stretched into a decodable slice. A
-+	 * truncated access unit reaches this line only if it carries no slice
-+	 * NAL at all; the slice scan below otherwise refuses it on the count.
++	 * (histb_h264_pack_rbsp carries the measurement that shows it), so an
++	 * empty span cannot be stretched into a decodable slice. A truncated
++	 * access unit reaches this line only if it carries no slice NAL at all;
++	 * the slice scan below otherwise refuses it on the count.
 +	 */
 +	if (!payload_bits)
 +		return -EINVAL;

@@ -1,4 +1,4 @@
-From 3fda0a9c3b5bad4e38af78a82385a04c142ae1c0 Mon Sep 17 00:00:00 2001
+From 5d1aac2841ec22f8812c480f30139d5000768deb Mon Sep 17 00:00:00 2001
 From: David Yang <mmyangfl@gmail.com>
 Date: Tue, 3 Nov 2026 14:41:30 +0800
 Subject: [PATCH 6/10] media: histb-vdec: add the V5R6 backend core and its
@@ -16,15 +16,15 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
  .../platform/hisilicon/histb-vdec/Makefile    |    4 +
  .../hisilicon/histb-vdec/histb_vdec_core.c    |    2 +
  .../hisilicon/histb-vdec/histb_vdec_core.h    |    1 +
- .../hisilicon/histb-vdec/histb_vdec_v5.h      |  332 ++++
- .../hisilicon/histb-vdec/histb_vdec_v5_core.c |  718 +++++++++
+ .../hisilicon/histb-vdec/histb_vdec_v5.h      |  333 ++++
+ .../hisilicon/histb-vdec/histb_vdec_v5_core.c |  720 +++++++++
  .../hisilicon/histb-vdec/histb_vdec_v5_drv.c  |  210 +++
  .../hisilicon/histb-vdec/histb_vdec_v5_h264.c | 1408 +++++++++++++++++
- .../hisilicon/histb-vdec/histb_vdec_v5_hw.c   |  311 ++++
+ .../hisilicon/histb-vdec/histb_vdec_v5_hw.c   |  306 ++++
  .../hisilicon/histb-vdec/histb_vdec_v5_regs.h |  217 +++
  .../histb-vdec/histb_vdec_v5_tables_h264.h    |  340 ++++
  .../histb-vdec/histb_vdec_v5_tables_hevc.h    |   61 +
- 12 files changed, 3616 insertions(+), 7 deletions(-)
+ 12 files changed, 3614 insertions(+), 7 deletions(-)
  create mode 100644 drivers/media/platform/hisilicon/histb-vdec/histb_vdec_v5.h
  create mode 100644 drivers/media/platform/hisilicon/histb-vdec/histb_vdec_v5_core.c
  create mode 100644 drivers/media/platform/hisilicon/histb-vdec/histb_vdec_v5_drv.c
@@ -75,7 +75,7 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
 +histb-vdec-y += histb_vdec_v5_h264.o
 --- a/drivers/media/platform/hisilicon/histb-vdec/histb_vdec_core.c
 +++ b/drivers/media/platform/hisilicon/histb-vdec/histb_vdec_core.c
-@@ -1044,6 +1044,8 @@ static const struct of_device_id histb_v
+@@ -1046,6 +1046,8 @@ static const struct of_device_id histb_v
  	  .data = &histb_vdec_v2_mv100_variant },
  	{ .compatible = "hisilicon,hi3716cv200-vdec",
  	  .data = &histb_vdec_v2_cv200_variant },
@@ -96,7 +96,7 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
  int histb_vdec_core_init(struct histb_vdec_common *common,
 --- /dev/null
 +++ b/drivers/media/platform/hisilicon/histb-vdec/histb_vdec_v5.h
-@@ -0,0 +1,332 @@
+@@ -0,0 +1,333 @@
 +/* SPDX-License-Identifier: GPL-2.0-or-later */
 +/*
 + * HiSilicon HiSTB V5R6 video decoder, driver contract.
@@ -104,9 +104,9 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
 + * The hardware consumes fully parsed syntax: userspace submits per-frame
 + * parsing results through the V4L2 stateless controls, the driver packs them
 + * into the downstream message slots, programs the core and rings the doorbell.
-+ * Slot geometry, the launch sequence and the message fields follow
-+ * the V5R6 ABI note of this project; the register names come from the
-+ * vendor header for the sibling revision of this core.
++ * Slot geometry, the launch sequence and the message fields follow the V5R6 ABI
++ * note of this project; the register names come from the vendor header for the
++ * sibling revision of this core.
 + */
 +#ifndef HISTB_VDEC_V5_H
 +#define HISTB_VDEC_V5_H
@@ -207,10 +207,10 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
 +extern const histb_vdec_v5_fmt_desc histb_vdec_v5_h263_fmt;
 +
 +/*
-+ * A capture buffer as the core sees it: the luma start, the geometry the
-+ * launch is programmed with, and the two slot ids the messages use -- the
-+ * picture container the reference lists name, and the motion-history area the
-+ * core keeps for this surface.
++ * A capture buffer as the core sees it: the luma start, the geometry the launch
++ * is programmed with, and the two slot ids the messages use -- the picture
++ * container the reference lists name, and the motion-history area the core
++ * keeps for this surface.
 + */
 +struct histb_vdec_v5_frame {
 +	dma_addr_t	dma;
@@ -263,8 +263,8 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
 +};
 +
 +/*
-+ * Pool layout, taken from the vendor build's own OpenHAL: the slot array
-+ * starts at the 1024-aligned pool base and the constant tables and the
++ * Pool layout, taken from the vendor build's own OpenHAL: the slot array starts
++ * at the 1024-aligned pool base and the constant tables and the
 + * neighbour-history areas follow at fixed offsets. Several unrelated names
 + * point at one area, which is why they are grouped here rather than one per
 + * message word.
@@ -281,10 +281,10 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
 +#define V5R6_POOL_PPFD			0x55c00
 +
 +/*
-+ * The per-picture tables each get a span of the length this revision's
-+ * firmware gives it, so that the history one stage writes cannot land inside
-+ * the input of another. They sit past the vendor pool's own map, which the
-+ * constants above keep describing.
++ * The per-picture tables each get a span of the length this revision's firmware
++ * gives it, so that the history one stage writes cannot land inside the input
++ * of another. They sit past the vendor pool's own map, which the constants
++ * above keep describing.
 + */
 +#define V5R6_TBL_SED_TOP		0x56000
 +#define V5R6_TBL_PMV_TOP		(V5R6_TBL_SED_TOP + 352 * 96)
@@ -299,8 +299,8 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
 +/*
 + * Frame geometry the vendor's ArrangeMem programs, for the uncompressed 8-bit
 + * write path: the luma band pitch is ALIGN256(ALIGN16(width)) for the
-+ * macroblock protocols, the chroma plane starts at pitch * ALIGN32(height),
-+ * and a frame slot is the two planes plus their 1.5x accounting.
++ * macroblock protocols, the chroma plane starts at pitch * ALIGN32(height), and
++ * a frame slot is the two planes plus their 1.5x accounting.
 + */
 +#define V5R6_BAND_PITCH(width)	ALIGN(ALIGN(width, 16), 256)
 +
@@ -352,7 +352,8 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
 +
 +/*
 + * One frame handed to the core. The message slots are already packed by the
-+ * protocol layer; the launch only programs the addresses and rings the doorbell.
++ * protocol layer; the launch only programs the addresses and rings the
++ * doorbell.
 + */
 +struct histb_vdec_v5_job {
 +	u32	cfg0;		/* the engine's first config word, as the protocol builds it */
@@ -402,8 +403,8 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
 +}
 +
 +/*
-+ * This generation hands the core 16-byte granules, in the address registers
-+ * and in the address words of the messages alike. The older engine takes byte
++ * This generation hands the core 16-byte granules, in the address registers and
++ * in the address words of the messages alike. The older engine takes byte
 + * addresses, so nothing here may be shared between the two.
 + */
 +#define V5R6_ADDR_SHIFT			4
@@ -431,15 +432,15 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
 +#endif /* HISTB_VDEC_V5_H */
 --- /dev/null
 +++ b/drivers/media/platform/hisilicon/histb-vdec/histb_vdec_v5_core.c
-@@ -0,0 +1,718 @@
+@@ -0,0 +1,720 @@
 +// SPDX-License-Identifier: GPL-2.0-or-later
 +/*
 + * HiSilicon HiSTB V5R6 stateless decoder backend.
 + *
 + * This generation decodes out of a command-image pool: the protocol sources
-+ * pack the message slots, the launch programs the core and the job thread
-+ * waits for the interrupt the platform driver owns. The V4L2 node, the queues,
-+ * the format negotiation and the request validation live in histb_vdec_core.c.
++ * pack the message slots, the launch programs the core and the job thread waits
++ * for the interrupt the platform driver owns. The V4L2 node, the queues, the
++ * format negotiation and the request validation live in histb_vdec_core.c.
 + */
 +
 +#include <linux/dma-buf.h>
@@ -558,7 +559,9 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
 +	if (!frame->va)
 +		return -ENOMEM;
 +
-+	/* The slot ids are the protocol's to give, when a message needs them. */
++	/*
++	 * The slot ids are the protocol's to give, when a message needs them.
++	 */
 +	frame->used = true;
 +
 +	return 0;
@@ -660,9 +663,9 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
 +
 +	/*
 +	 * Nothing was copied out of the internal surface, so the capture buffer
-+	 * holds the picture before it, and the ERROR flag alone cannot tell that
-+	 * apart: an empty payload says the engine delivered nothing, the same
-+	 * rule the older backend's refusals follow.
++	 * holds the picture before it, and the ERROR flag alone cannot tell
++	 * that apart: an empty payload says the engine delivered nothing, the
++	 * same rule the older backend's refusals follow.
 +	 */
 +	dst = v4l2_m2m_next_dst_buf(job->ctx->fh.m2m_ctx);
 +	if (dst)
@@ -871,8 +874,8 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
 +
 +	/*
 +	 * The protocol layer walks the bitstream with the CPU to pack the
-+	 * message slots, so the whole of that walk goes inside one access window
-+	 * on the source plane.
++	 * message slots, so the whole of that walk goes inside one access
++	 * window on the source plane.
 +	 */
 +	ret = histb_vdec_src_cpu_begin(&src->vb2_buf);
 +	if (ret) {
@@ -898,9 +901,9 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
 +	v4l2_ctrl_request_complete(src->vb2_buf.req_obj.req, &ctx->ctrl_hdl);
 +
 +	/*
-+	 * The wait stays inside hw_lock: the message pool, the registers and the
-+	 * completion are one pipeline, so a second job may not pack its slots or
-+	 * ring its doorbell until this one has reported.
++	 * The wait stays inside hw_lock: the message pool, the registers and
++	 * the completion are one pipeline, so a second job may not pack its
++	 * slots or ring its doorbell until this one has reported.
 +	 */
 +	timed_out = wait_for_completion_timeout(&dec->done, V5R6_TIMEOUT) == 0;
 +	mutex_unlock(&dec->hw_lock);
@@ -932,9 +935,9 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
 +	/*
 +	 * The core keeps no clean state after a picture it flagged, and a
 +	 * picture whose reports stop short of the last macroblock is in the
-+	 * same position: the next launch is programmed against areas the
-+	 * core wrote while the picture was going wrong. Reset here, as the
-+	 * older engine's driver does.
++	 * same position: the next launch is programmed against areas the core
++	 * wrote while the picture was going wrong. Reset here, as the older
++	 * engine's driver does.
 +	 */
 +	if (failed || short_cov)
 +		histb_vdec_v5_abort(dec);
@@ -1023,8 +1026,8 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
 +	/*
 +	 * The message slots name the bitstream start in one 32-bit field, so a
 +	 * plane ending above 4 GiB would be read from a truncated address. The
-+	 * device's 32-bit DMA mask keeps its own allocations inside that window;
-+	 * say it here rather than rely on the mask alone.
++	 * device's 32-bit DMA mask keeps its own allocations inside that
++	 * window; say it here rather than rely on the mask alone.
 +	 */
 +	if ((u64)dma + vb2_plane_size(vb, 0) - 1 > DMA_BIT_MASK(32))
 +		return -ERANGE;
@@ -1157,8 +1160,8 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
 +/*
 + * HiSilicon HiSTB video decoder driver, V5R6 generation.
 + *
-+ * Claims the block, checks its clock-enable, reset and interrupt contract
-+ * on the board and hands frames to the protocol sources.
++ * Claims the block, checks its clock-enable, reset and interrupt contract on
++ * the board and hands frames to the protocol sources.
 + */
 +#include <linux/bitfield.h>
 +#include <linux/mfd/syscon.h>
@@ -1177,10 +1180,10 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
 + * acknowledgement is a level in the status word rather than a latch, so the
 + * request is held until the bit arrives and then dropped.
 + *
-+ * The decode core is reset through its own request bit (the vendor
-+ * names that unit MFDE). Pulling the whole
-+ * block down instead would take the stream distributor and the bitplane engine
-+ * with it, and the vendor's bring-up for this part does not do that.
++ * The decode core is reset through its own request bit (the vendor names that
++ * unit MFDE). Pulling the whole block down instead would take the stream
++ * distributor and the bitplane engine with it, and the vendor's bring-up for
++ * this part does not do that.
 + */
 +static int histb_vdec_v5_reset(struct histb_vdec_v5 *dec)
 +{
@@ -1251,9 +1254,9 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
 +	spin_unlock(&dec->irq_lock);
 +
 +	/*
-+	 * A picture the core flagged has stopped just as one it finished
-+	 * has: the wait is for the core to let go of the surface, and the
-+	 * state word says what came of it.
++	 * A picture the core flagged has stopped just as one it finished has:
++	 * the wait is for the core to let go of the surface, and the state word
++	 * says what came of it.
 +	 */
 +	if (state & (V5R6_INT_DEC_OVER | V5R6_INT_DEC_ERR))
 +		complete(&dec->done);
@@ -1956,11 +1959,11 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
 +	/*
 +	 * The segment runs to the end of this slice's NAL, rbsp_trailing_bits
 +	 * included. Walking the tail back to a stop bit is not possible here: a
-+	 * CABAC slice's last byte is arithmetic-coded data, so the lowest set bit
-+	 * is a bin as often as it is the stop bit, and cutting at it truncates
-+	 * the entropy stream -- measured as garbage in the last macroblocks of
-+	 * the picture. The core takes the padding and only sets its surplus-bits
-+	 * error flag.
++	 * CABAC slice's last byte is arithmetic-coded data, so the lowest set
++	 * bit is a bin as often as it is the stop bit, and cutting at it
++	 * truncates the entropy stream -- measured as garbage in the last
++	 * macroblocks of the picture. The core takes the padding and only sets
++	 * its surplus-bits error flag.
 +	 */
 +	valid = end_bit - data_bit;
 +	histb_vdec_v5_h264_pack_segment(&slot[0], data_bit, run->stream_base,
@@ -2316,12 +2319,12 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
 +
 +
 +/*
-+ * An imported OUTPUT buffer is read through the CPU to find the slice NALs,
-+ * and its exporter may be a cached one. Copy the access unit into the driver's
-+ * own coherent buffer, so that every later read, and the core's own fetch, work
-+ * on memory whose contents the CPU has already observed. The caller holds the
-+ * CPU access window on the source plane for the whole job, which is what makes
-+ * this copy safe; a locally allocated buffer needs no window and no copy.
++ * An imported OUTPUT buffer is read through the CPU to find the slice NALs, and
++ * its exporter may be a cached one. Copy the access unit into the driver's own
++ * coherent buffer, so that every later read, and the core's own fetch, work on
++ * memory whose contents the CPU has already observed. The caller holds the CPU
++ * access window on the source plane for the whole job, which is what makes this
++ * copy safe; a locally allocated buffer needs no window and no copy.
 + */
 +static int histb_vdec_v5_h264_copy_import(struct histb_vdec_v5 *dec,
 +					struct histb_vdec_v5_h264 *h264,
@@ -2776,7 +2779,7 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
 +};
 --- /dev/null
 +++ b/drivers/media/platform/hisilicon/histb-vdec/histb_vdec_v5_hw.c
-@@ -0,0 +1,311 @@
+@@ -0,0 +1,306 @@
 +// SPDX-License-Identifier: GPL-2.0-or-later
 +/*
 + * HiSilicon HiSTB V5R6 decoder: message pool and launch.
@@ -2807,10 +2810,10 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
 +	/*
 +	 * The layout below is absolute from the pool base, so the base only has
 +	 * to be the 1024 bytes the vendor aligns to; a coherent allocation is
-+	 * page-aligned already. Both the CPU and the core's DMA master touch it,
-+	 * so it is allocated coherent rather than cached and flushed by hand. It
-+	 * goes with the device, because a launch keeps pointing at it until the
-+	 * node is gone.
++	 * page-aligned already. Both the CPU and the core's DMA master touch
++	 * it, so it is allocated coherent rather than cached and flushed by
++	 * hand. It goes with the device, because a launch keeps pointing at it
++	 * until the node is gone.
 +	 */
 +	pool->va = dmam_alloc_coherent(dec->dev, V5R6_POOL_BYTES, &pool->dma,
 +				       GFP_KERNEL);
@@ -2845,19 +2848,10 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
 +}
 +
 +/*
-+ * Program the core for one frame and ring the doorbell. The caller has already
-+ * filled the picture slot and the slice chain, and has registered the frame the
-+ * core is about to write.
-+ */
-+/*
-+ * Program the core for one frame and ring the doorbell. The protocol layer has
-+ * already filled the picture slot and the slice chain.
-+ */
-+/*
 + * The SoC's clock and reset generator holds a selector and a pulse-skipping
 + * configuration for the decode core, and the vendor build programs both on
-+ * every launch: select, clear the skip count, then pulse the load enable so
-+ * the choice actually latches. This tree has no clock for those bits because
++ * every launch: select, clear the skip count, then pulse the load enable so the
++ * choice actually latches. This tree has no clock for those bits because
 + * nothing documents what the selector's codes give on this part, so the launch
 + * reaches for the CRG the way the vendor's own MV310 build does.
 + */
@@ -2867,11 +2861,11 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
 +#define V5R6_CRG_VDH_LOAD	BIT(17)
 +
 +/*
-+ * The sub-block clock enables are two bits wide, and V5R6_CLKSEL_RUN is
-+ * the value each one carries on a board that has decoded pictures. The decode
-+ * core, its MMU and the stream distributor are the three a picture needs; the
-+ * DSP, bitplane and MFDE units keep whatever the boot gave them until a format
-+ * asks for them.
++ * The sub-block clock enables are two bits wide, and V5R6_CLKSEL_RUN is the
++ * value each one carries on a board that has decoded pictures. The decode core,
++ * its MMU and the stream distributor are the three a picture needs; the DSP,
++ * bitplane and MFDE units keep whatever the boot gave them until a format asks
++ * for them.
 + */
 +void histb_vdec_v5_clocks(struct histb_vdec_v5 *dec, bool on)
 +{
@@ -2891,7 +2885,6 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
 +
 +	histb_vdec_v5_write(dec, V5R6_CLKSEL, val);
 +}
-+
 +
 +static int histb_vdec_v5_clock_select(struct histb_vdec_v5 *dec)
 +{
@@ -2915,6 +2908,11 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
 +				  V5R6_CRG_VDH_LOAD);
 +}
 +
++/*
++ * Program the core for one frame and ring the doorbell. The protocol layer has
++ * already filled the picture slot and the slice chain and registered the frame
++ * the core is about to write.
++ */
 +int histb_vdec_v5_launch(struct histb_vdec_v5 *dec, const struct histb_vdec_v5_job *job)
 +{
 +	unsigned int i;
@@ -2951,10 +2949,10 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
 +	histb_vdec_v5_write(dec, V5R6_DOWN_CLK_CFG, V5R6_DOWN_CLK_VALUE);
 +
 +	/*
-+	 * The seven stage watchdogs. Reset leaves them at zero, which times a stage
-+	 * out as soon as it starts, so a launch that never writes them can only end
-+	 * with an error and nothing decoded. The word ahead of the run of seven is
-+	 * not a watchdog and stays untouched.
++	 * The seven stage watchdogs. Reset leaves them at zero, which times a
++	 * stage out as soon as it starts, so a launch that never writes them
++	 * can only end with an error and nothing decoded. The word ahead of the
++	 * run of seven is not a watchdog and stays untouched.
 +	 */
 +	for (i = 0; i < V5R6_TIMEOUT_STAGES; i++)
 +		histb_vdec_v5_write(dec, V5R6_SED_TO + i * 4, job->to_val);
@@ -3093,11 +3091,11 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
 @@ -0,0 +1,217 @@
 +/* SPDX-License-Identifier: GPL-2.0-or-later */
 +/*
-+ * Registers of the HiSilicon HiSTB video decoder, V5R6 generation
-+ * (the core the vendor calls HiVDHV5R6C02 on Hi3798MV200H / Hi3798MV310).
-+ * Derived from the vendor firmware's register description header for this
-+ * family (vdm_hal_v5r6c1_local.h), cross-checked against that firmware's own
-+ * ARM32 assembly and against the live board.
++ * Registers of the HiSilicon HiSTB video decoder, V5R6 generation (the core the
++ * vendor calls HiVDHV5R6C02 on Hi3798MV200H / Hi3798MV310). Derived from the
++ * vendor firmware's register description header for this family
++ * (vdm_hal_v5r6c1_local.h), cross-checked against that firmware's own ARM32
++ * assembly and against the live board.
 + */
 +#ifndef HISTB_VDEC_V5_REGS_H
 +#define HISTB_VDEC_V5_REGS_H
@@ -3105,11 +3103,11 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
 +#include <linux/bits.h>
 +
 +/*
-+ * One 64 KiB window holds the decode core, the stream distributor 0xc000
-+ * bytes in and the bitplane unpacker 0xd000 bytes in. The clock enable, reset
-+ * request and status of every sub-block live inside this window rather than in
-+ * the SoC's clock and reset generator, which offers only a clock selector for
-+ * the core.
++ * One 64 KiB window holds the decode core, the stream distributor 0xc000 bytes
++ * in and the bitplane unpacker 0xd000 bytes in. The clock enable, reset request
++ * and status of every sub-block live inside this window rather than in the
++ * SoC's clock and reset generator, which offers only a clock selector for the
++ * core.
 + */
 +#define V5R6_START			0x000
 +#define V5R6_REPAIR			0x004
@@ -3154,8 +3152,8 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
 +/*
 + * Per-picture performance counters: the cycles the core spent on the picture,
 + * the bus bandwidth and request counts for reads and writes, and the qp it used
-+ * for macroblock 0. The request counts are what say whether the core fetched the
-+ * bitstream and wrote a surface at all.
++ * for macroblock 0. The request counts are what say whether the core fetched
++ * the bitstream and wrote a surface at all.
 + */
 +#define V5R6_DEC_CYCLES			0x0b0
 +#define V5R6_RD_BW_PER_PIC		0x0b4
@@ -3203,11 +3201,11 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
 +
 +/*
 + * State of the core after a launch. The header of the sibling revision calls
-+ * bit 19 a version field, while the firmware's assembly polls the very same
-+ * bit as the partial-decode completion; a board that has decoded pictures
-+ * reports 0 there, so which one it is stays open until a launch with a known
-+ * macroblock count says otherwise. Bits 16:0 count slices or macroblocks and
-+ * were seen at 94621 on an idle block, so they are not a status.
++ * bit 19 a version field, while the firmware's assembly polls the very same bit
++ * as the partial-decode completion; a board that has decoded pictures reports 0
++ * there, so which one it is stays open until a launch with a known macroblock
++ * count says otherwise. Bits 16:0 count slices or macroblocks and were seen at
++ * 94621 on an idle block, so they are not a status.
 + */
 +#define V5R6_STATE_SLICES		GENMASK(16, 0)
 +#define V5R6_STATE_DEC_OVER		BIT(17)
@@ -3316,8 +3314,8 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
 + * CABAC probability-table initialisation image for the V5R6 core.
 + *
 + * The vendor build copies this block verbatim into the pool at probe time
-+ * (InitHal -> Write_CabacTab -> memcpy of 5120 bytes from g_CabacMN), so it
-+ * is carried here as data rather than recomputed. Extracted from the H.264
++ * (InitHal -> Write_CabacTab -> memcpy of 5120 bytes from g_CabacMN), so it is
++ * carried here as data rather than recomputed. Extracted from the H.264
 + * assembly of the sibling revision: syntax/h264.S, symbol g_CabacMN,
 + * .size 5120.
 + */
@@ -3656,8 +3654,8 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
 @@ -0,0 +1,61 @@
 +/* SPDX-License-Identifier: GPL-2.0-or-later */
 +/*
-+ * HEVC CABAC context table (928 bytes) for the V5R6 core of the
-+ * Hi3798MV200H, taken from the vendor build's own firmware image.
++ * HEVC CABAC context table (928 bytes) for the V5R6 core of the Hi3798MV200H,
++ * taken from the vendor build's own firmware image.
 + *
 + * The decoder reads the table through picture-message word D25. For each of the
 + * 464 hardware CABAC contexts it holds the byte pair (m, n) of the

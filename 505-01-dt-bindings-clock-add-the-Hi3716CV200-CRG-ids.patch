@@ -25,7 +25,7 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
 +/* SPDX-License-Identifier: (GPL-2.0-only OR BSD-2-Clause) */
 +/*
 + * Clocks provided by the core CRG of the HiSilicon Hi3716CV200
-+ * SoC.  Generated from the vendor register file and ordered by
++ * SoC. Generated from the vendor register file and ordered by
 + * (register offset, field low bit); do not renumber by hand.
 + */
 +

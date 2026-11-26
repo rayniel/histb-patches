@@ -1,4 +1,4 @@
-From f6723236207f05e4798f996a083169607574d3d2 Mon Sep 17 00:00:00 2001
+From 44afc895acd5d4b22f713679f20311691cccb667 Mon Sep 17 00:00:00 2001
 From: David Yang <mmyangfl@gmail.com>
 Date: Tue, 3 Nov 2026 13:45:21 +0800
 Subject: [PATCH 2/2] media: platform: add the HiSTB VPSS video processing
@@ -20,20 +20,21 @@ stopped queue still holds come back at stop_streaming.
 Beyond the flip-and-scale core the driver covers the 4:2:2 format family
 on both ports, a source-side crop, packed 4:2:2 input and the block's
 motion-adaptive deinterlace mode. The sharpening engine and the rotation
-chain stay the vpss_v3_0 generation's extras: the v4 command path carries
-no image of its own for either. The vpss_v4_0 generation of hi3798mv200
-runs its jobs through the chained-descriptor command path that generation
-uses, and scales through the same phase tables the older one loads.
+chain stay the vpss_v3_0 generation's extras: the v4 command path
+carries no image of its own for either. The vpss_v4_0 generation of
+hi3798mv200 runs its jobs through the chained-descriptor command path
+that generation uses, and scales through the same phase tables the older
+one loads.
 
 Signed-off-by: David Yang <mmyangfl@gmail.com>
 ---
  drivers/media/platform/hisilicon/Kconfig      |   17 +
  drivers/media/platform/hisilicon/Makefile     |    1 +
  .../platform/hisilicon/histb-vpss-regs.h      |  196 ++
- .../platform/hisilicon/histb-vpss-v4-regs.h   |  231 ++
+ .../platform/hisilicon/histb-vpss-v4-regs.h   |  225 ++
  .../platform/hisilicon/histb-vpss-zme-coef.h  |  650 +++++
- drivers/media/platform/hisilicon/histb-vpss.c | 2222 +++++++++++++++++
- 6 files changed, 3317 insertions(+)
+ drivers/media/platform/hisilicon/histb-vpss.c | 2212 +++++++++++++++++
+ 6 files changed, 3301 insertions(+)
  create mode 100644 drivers/media/platform/hisilicon/histb-vpss-regs.h
  create mode 100644 drivers/media/platform/hisilicon/histb-vpss-v4-regs.h
  create mode 100644 drivers/media/platform/hisilicon/histb-vpss-zme-coef.h
@@ -256,8 +257,8 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
 +/* Register images are one contiguous block; the deepest field is at 0x5058. */
 +#define VPSS_REG_IMAGE_SIZE	0x6000
 +
-+/* One phase table set per plane and axis: 256 bytes of scaler taps, then
-+ * 256 bytes of sharpen taps.
++/* One phase table set per plane and axis: 256 bytes of scaler taps, then 256
++ * bytes of sharpen taps.
 + */
 +#define VPSS_COEF_BLOCK		512
 +#define VPSS_COEF_BYTES		(4 * VPSS_COEF_BLOCK)
@@ -270,7 +271,7 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
 +#endif /* __HISTB_VPSS_REGS_H */
 --- /dev/null
 +++ b/drivers/media/platform/hisilicon/histb-vpss-v4-regs.h
-@@ -0,0 +1,226 @@
+@@ -0,0 +1,225 @@
 +/* SPDX-License-Identifier: GPL-2.0-or-later OR MIT */
 +/*
 + * Offsets and fields of the vpss_v4_0 generation's control-plane block, the one
@@ -287,8 +288,8 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
 + *
 + * The word deltas below are the ones the vendor's own read- and write-channel
 + * accessors use, and the cell addresses are those accessors' anchors in the
-+ * vendor's register descriptor table. The reset values that place this part
-+ * in the mv310 lineage, rather than in the mv200 header, are the ones below.
++ * vendor's register descriptor table. The reset values that place this part in
++ * the mv310 lineage, rather than in the mv200 header, are the ones below.
 + */
 +#ifndef __HISTB_VPSS_V4_REGS_H
 +#define __HISTB_VPSS_V4_REGS_H
@@ -323,9 +324,8 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
 + * The parameter regions of the sub-blocks are not inside the words the accessor
 + * fetches with the node itself: each of these cells holds the address of the
 + * same-named region of this very image, the way the vendor fills them for every
-+ * node. A pass-through does not fault
-+ * because of these cells, but a node with a null parameter pointer is not
-+ * a shape the block is used to.
++ * node. A pass-through does not fault because of these cells, but a node with a
++ * null parameter pointer is not a shape the block is used to.
 + */
 +#define VPSS4_TNR_ADDR		0x2c
 +#define VPSS4_SNR_ADDR		0x34
@@ -379,17 +379,17 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
 +#define VPSS4_CF_FLIP		BIT(22)
 +/*
 + * Which read the channel performs. The vendor's default for a whole frame is
-+ * progressive, whose value is 1: 0 is the interlaced read, whose field and
-+ * head tables this driver has no reason to fill.
++ * progressive, whose value is 1: 0 is the interlaced read, whose field and head
++ * tables this driver has no reason to fill.
 + */
 +#define VPSS4_CF_LM_RMODE	GENMASK(25, 23)
 +#define VPSS4_LM_PROGRESSIVE	1
 +#define VPSS4_LM_INTERLACE	0
 +#define VPSS4_CF_EN		BIT(31)
 +/*
-+ * b_bypass, h_bypass and d_bypass of the accessor's read descriptor. The
-+ * vendor drives all three from a single bMmuBypass flag of its own, which is
-+ * what a picture in plain coherent memory needs here.
++ * b_bypass, h_bypass and d_bypass of the accessor's read descriptor. The vendor
++ * drives all three from a single bMmuBypass flag of its own, which is what a
++ * picture in plain coherent memory needs here.
 + */
 +#define VPSS4_CF_TILE_BYPASS	(BIT(26) | BIT(27) | BIT(28))
 +#define VPSS4_CF_SIZE		0x5088
@@ -415,9 +415,9 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
 +#define VPSS4_OUT0_FLIP		BIT(18)
 +#define VPSS4_OUT0_DITHER_EN	BIT(19)
 +#define VPSS4_OUT0_LM_RMODE	GENMASK(25, 23)
-+/* The vendor's frame layer sets both bypass bits of a channel from one
-+ * flag, so a channel that talks to plain addresses carries the pair;
-+ * leaving one out is not a "no change" value.
++/* The vendor's frame layer sets both bypass bits of a channel from one flag, so
++ * a channel that talks to plain addresses carries the pair; leaving one out is
++ * not a "no change" value.
 + */
 +#define VPSS4_OUT0_H_BYPASS	BIT(28)
 +#define VPSS4_OUT0_D_BYPASS	BIT(29)
@@ -458,10 +458,10 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
 +#define VPSS4_RAWINT		0x30c
 +#define VPSS4_PFCNT		0x310
 +/*
-+ * The memory accessor's own request shaping. The window answers these
-+ * at reset with 0x314 6466, 0x318 0, 0x344 0, 0x400 777f and 0x404 501 -- and
-+ * 0x404's 501 is split_mode 1 with mid_enable set, which the vendor's own
-+ * pre-run check demands.
++ * The memory accessor's own request shaping. The window answers these at reset
++ * with 0x314 6466, 0x318 0, 0x344 0, 0x400 777f and 0x404 501 -- and 0x404's
++ * 501 is split_mode 1 with mid_enable set, which the vendor's own pre-run check
++ * demands.
 + */
 +#define VPSS4_MACCFG		0x318
 +#define VPSS4_BUS_CTRL		0x344
@@ -481,8 +481,8 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
 +#define VPSS4_TIMEOUT		0x31c
 +/*
 + * Clock gating the block does for itself. The vendor asks for both as it
-+ * enables the clock; the read-only half of the answer is the reset
-+ * default at 0x400 (r 15, w 7, timer 119).
++ * enables the clock; the read-only half of the answer is the reset default at
++ * 0x400 (r 15, w 7, timer 119).
 + */
 +#define VPSS4_LOWPOWER_CTRL	0x348
 +#define VPSS4_LOWPOWER_CK_GT_EN	BIT(31)
@@ -1152,7 +1152,7 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
 +#endif
 --- /dev/null
 +++ b/drivers/media/platform/hisilicon/histb-vpss.c
-@@ -0,0 +1,2213 @@
+@@ -0,0 +1,2212 @@
 +// SPDX-License-Identifier: GPL-2.0-or-later OR MIT
 +/*
 + * histb-vpss.c - HiSilicon HiSTB video processing subsystem, mem2mem form.
@@ -1206,21 +1206,21 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
 +#define VPSS_ALIGN		16
 +
 +/*
-+ * Deinterlacing modes offered through V4L2_CID_DEINTERLACING_MODE.
-+ * Bob turns one field into a frame by doubling it vertically; Weave states
-+ * that no filtering happens, so its job is the plain conversion of a frame
-+ * that already holds both fields. Motion-adaptive interpolation reads the
-+ * field, the one before it and the two after it from a driver-owned ring, and
-+ * a motion history the block keeps across jobs.
++ * Deinterlacing modes offered through V4L2_CID_DEINTERLACING_MODE. Bob turns
++ * one field into a frame by doubling it vertically; Weave states that no
++ * filtering happens, so its job is the plain conversion of a frame that already
++ * holds both fields. Motion-adaptive interpolation reads the field, the one
++ * before it and the two after it from a driver-owned ring, and a motion history
++ * the block keeps across jobs.
 + */
 +#define VPSS_DEI_NONE		0
 +#define VPSS_DEI_BOB		1
 +#define VPSS_DEI_WEAVE		2
 +#define VPSS_DEI_MAD		3
 +
-+/* The ring holds whole pictures: each one carries the two fields of its
-+ * moment in the half they occupy, so the block can weave a field with its
-+ * partner and compare whole pictures across time.
++/* The ring holds whole pictures: each one carries the two fields of its moment
++ * in the half they occupy, so the block can weave a field with its partner and
++ * compare whole pictures across time.
 + */
 +#define VPSS_DEI_RING		4
 +/* Motion history planes are fixed to the block's maximum picture (960 x 544
@@ -1271,11 +1271,11 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
 +};
 +
 +/*
-+ * The v4 block will not run a chain until its clock-gating request and the
-+ * hard gate of its post-processing clock are asked for, and it masks and clears
-+ * its interrupts the same way on the way up. The vendor's layer does this
-+ * against the window as it enables the clock, not against the job image, so
-+ * it goes in the same place here.
++ * The v4 block will not run a chain until its clock-gating request and the hard
++ * gate of its post-processing clock are asked for, and it masks and clears its
++ * interrupts the same way on the way up. The vendor's layer does this against
++ * the window as it enables the clock, not against the job image, so it goes in
++ * the same place here.
 + */
 +
 +struct histb_vpss {
@@ -1314,10 +1314,10 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
 +	struct v4l2_ctrl	*sharpness;
 +	struct v4l2_ctrl	*rotate;
 +
-+	/* Motion-adaptive deinterlacing keeps the fields the block reads
-+	 * beside the current one, and the motion history it accumulates
-+	 * between jobs. All of it is the driver's own memory: a client hands
-+	 * the block one field per buffer and gets a frame back.
++	/* Motion-adaptive deinterlacing keeps the fields the block reads beside
++	 * the current one, and the motion history it accumulates between jobs.
++	 * All of it is the driver's own memory: a client hands the block one
++	 * field per buffer and gets a frame back.
 +	 */
 +	void		*dei_fields;
 +	dma_addr_t	dei_fields_dma;
@@ -1404,9 +1404,9 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
 +}
 +
 +/*
-+ * The input sampler's code for the source layout says:
-+ * 0 is semi-planar 4:2:0, 2 semi-planar 4:2:2, and the packed pairs carry their
-+ * own codes because the byte order inside a pair is part of the layout.
++ * The input sampler's code for the source layout says: 0 is semi-planar 4:2:0,
++ * 2 semi-planar 4:2:2, and the packed pairs carry their own codes because the
++ * byte order inside a pair is part of the layout.
 + */
 +static unsigned int histb_vpss_in_format(const struct histb_vpss_fmt *f)
 +{
@@ -1630,8 +1630,8 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
 +
 +	if (V4L2_TYPE_IS_CAPTURE(sel->type)) {
 +		/* G_SELECTION reports COMPOSE as the whole CAPTURE frame, so
-+		 * S_SELECTION accepts exactly that and nothing smaller: the port
-+		 * has no working destination window.
++		 * S_SELECTION accepts exactly that and nothing smaller: the
++		 * port has no working destination window.
 +		 */
 +		if (sel->target != V4L2_SEL_TGT_COMPOSE || r.left || r.top ||
 +		    r.width != ctx->dst_fmt.width ||
@@ -1728,8 +1728,7 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
 +/*
 + * One job: the block reads the OUTPUT plane, writes the CAPTURE plane, and the
 + * driver waits for the completion the interrupt releases.
-+ */
-+/*
++ *
 + * The scaler picks one of seven phase-table sets by the inverse of the zoom
 + * ratio, with the thresholds the vendor's PQ layer uses.
 + */
@@ -1867,19 +1866,19 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
 +	s[VPSS_CTRL / 4] = VPSS_CTRL_VHD_EN |
 +			  FIELD_PREP(VPSS_CTRL_PROT, 2);
 +
-+	/* 0 selects the 4:2:0 semi-planar family, 2 the 4:2:2 one and the packed
-+	 * pairs their own codes; the port's format field counts 4:2:0 as 0 and
-+	 * 4:2:2 as 1.
++	/* 0 selects the 4:2:0 semi-planar family, 2 the 4:2:2 one and the
++	 * packed pairs their own codes; the port's format field counts 4:2:0 as
++	 * 0 and 4:2:2 as 1.
 +	 */
 +	s[VPSS_CTRL2 / 4] = FIELD_PREP(VPSS_CTRL2_IN_FORMAT, p->in_fmt) |
 +			   FIELD_PREP(VPSS_CTRL2_VHD_FORMAT,
 +				      p->out_422 ? 1 : 0);
 +	s[VPSS_IMGSIZE / 4] = FIELD_PREP(VPSS_IMGSIZE_WIDTH, p->in_w - 1) |
 +			     FIELD_PREP(VPSS_IMGSIZE_HEIGHT, p->in_h - 1);
-+	/* The window is read by moving the picture's start, the way the vendor's
-+	 * split nodes do it: the address and stride stay those of the whole
-+	 * frame, IMGSIZE shrinks to the window, and CUR_CTRL says where inside
-+	 * the frame the block begins reading.
++	/* The window is read by moving the picture's start, the way the
++	 * vendor's split nodes do it: the address and stride stay those of the
++	 * whole frame, IMGSIZE shrinks to the window, and CUR_CTRL says where
++	 * inside the frame the block begins reading.
 +	 */
 +	s[VPSS_CUR_CTRL / 4] =
 +		FIELD_PREP(VPSS_CUR_CTRL_HOR_OFFSET, p->off_x) |
@@ -1945,9 +1944,9 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
 +			FIELD_PREP(VPSS_ZME_OUT_FMT, zme_out);
 +	}
 +
-+	/* Sharpen runs off the same phase table set, its taps 256 bytes in.
-+	 * The gain follows the vendor PQ scale: 128 is nominal, and the
-+	 * default luma and chroma ratios are 180 and 256.
++	/* Sharpen runs off the same phase table set, its taps 256 bytes in. The
++	 * gain follows the vendor PQ scale: 128 is nominal, and the default
++	 * luma and chroma ratios are 180 and 256.
 +	 */
 +	if (p->sharpness) {
 +		unsigned int lgain = (180 * p->sharpness + 64) / 128;
@@ -1978,8 +1977,8 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
 +			FIELD_PREP(VPSS_CTI_THD_CCORING_THD, 4);
 +	}
 +
-+	/* The port writes the whole CAPTURE frame: a VHDCROP window smaller than
-+	 * the port never reports done, so a client that wants fewer pixels
++	/* The port writes the whole CAPTURE frame: a VHDCROP window smaller
++	 * than the port never reports done, so a client that wants fewer pixels
 +	 * crops the source instead.
 +	 */
 +	s[VPSS_VHDLBA_BK / 4] = FIELD_PREP(GENMASK(15, 8), 0x10) |
@@ -2053,8 +2052,8 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
 +		s[VPSS_VHDSTRIDE / 4] = FIELD_PREP(VPSS_VHDSTRIDE_Y, p->out_stride) |
 +					FIELD_PREP(VPSS_VHDSTRIDE_C, p->out_stride);
 +	}
-+	/* Both images have to be in memory before the block is given the head of
-+	 * the chain.
++	/* Both images have to be in memory before the block is given the head
++	 * of the chain.
 +	 */
 +	wmb();
 +
@@ -2106,8 +2105,8 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
 +	s[VPSS4_INTMASK / 4] = 0x7e;
 +	s[VPSS4_TIMEOUT / 4] = 0xffffffff;
 +
-+	/* The four parameter regions live in this same image, so each pointer is
-+	 * the image's address plus the region's offset in it.
++	/* The four parameter regions live in this same image, so each pointer
++	 * is the image's address plus the region's offset in it.
 +	 */
 +	s[VPSS4_TNR_ADDR / 4] = lower_32_bits(vpss->shadow_dma + VPSS4_TNR_PARA);
 +	s[VPSS4_SNR_ADDR / 4] = lower_32_bits(vpss->shadow_dma + VPSS4_SNR_PARA);
@@ -2248,7 +2247,8 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
 +	writel(BIT(0), vpss->regs + VPSS4_SMMU_SCR);
 +	/* The vendor's power-up path also asks for the clock gates here; with
 +	 * hard_gate_clk_ppc_en set the block ignores the first chain it is
-+	 * handed after a bring-up, so both cells stay at their reset value of 0.
++	 * handed after a bring-up, so both cells stay at their reset value
++	 * of 0.
 +	 */
 +	writel(0, vpss->regs + VPSS4_HARDGATE_CTRL);
 +	writel(0, vpss->regs + VPSS4_LOWPOWER_CTRL);
@@ -2289,13 +2289,12 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
 +	unsigned long deadline;
 +	u32 st, acted;
 +
-+	/* This generation ignores the first chain it is handed after the block has
-+	 * been brought up: that attempt leaves no raw status and no transaction
-+	 * counted, and the same image completes once the block has been cleared
-+	 * and reset again. An attempt that moved
-+	 * nothing therefore gets re-armed and started once more; anything that
-+	 * reached the bus is reported as it stands, so no buffer is ever written
-+	 * twice by one job.
++	/* This generation ignores the first chain it is handed after the block
++	 * has been brought up: that attempt leaves no raw status and no
++	 * transaction counted, and the same image completes once the block has
++	 * been cleared and reset again. An attempt that moved nothing therefore
++	 * gets re-armed and started once more; anything that reached the bus is
++	 * reported as it stands, so no buffer is ever written twice by one job.
 +	 */
 +	for (attempt = 1; ; attempt++) {
 +		/*
@@ -2317,18 +2316,18 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
 +		do {
 +			st = readl(vpss->regs + (vpss->var->status_from_raw ?
 +						 VPSS4_RAWINT : VPSS_INTSTATE));
-+			/* A single-image chain may report either the node or the
-+			 * chain end; either means the frame is written.
++			/* A single-image chain may report either the node or
++			 * the chain end; either means the frame is written.
 +			 */
 +			if (st & vpss->var->done) {
 +				writel(st, vpss->regs + VPSS_INTCLR);
 +				return 0;
 +			}
 +			/*
-+			 * A block that has said "no" does not change its mind by
-+			 * waiting, so report it now instead of spending the timeout
-+			 * on a poll. Only its own timeout word maps to ETIMEDOUT;
-+			 * the rest are faults.
++			 * A block that has said "no" does not change its mind
++			 * by waiting, so report it now instead of spending the
++			 * timeout on a poll. Only its own timeout word maps to
++			 * ETIMEDOUT; the rest are faults.
 +			 */
 +			if (st & vpss->var->errors) {
 +				writel(st, vpss->regs + VPSS_INTCLR);
@@ -2346,8 +2345,8 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
 +			acted |= readl(vpss->regs + VPSS4_PFCNT);
 +		if (acted || attempt == attempts)
 +			break;
-+		/* Nothing reached the bus, so starting over cannot duplicate work
-+		 * the block already did.
++		/* Nothing reached the bus, so starting over cannot duplicate
++		 * work the block already did.
 +		 */
 +		writel(0xffffffff, vpss->regs + VPSS_INTCLR);
 +		if (histb_vpss_reset(vpss))
@@ -2399,9 +2398,9 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
 +
 +/*
 + * The block's interpolation parameters are one register image of their own,
-+ * taken from the vendor's PQ defaults for this chip: the motion
-+ * adaptation window first, then the film-mode detector's thresholds. Each
-+ * word is written whole, so the comment names the fields it carries.
++ * taken from the vendor's PQ defaults for this chip: the motion adaptation
++ * window first, then the film-mode detector's thresholds. Each word is written
++ * whole, so the comment names the fields it carries.
 + */
 +static const struct {
 +	unsigned int	off;
@@ -2510,9 +2509,9 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
 +
 +/*
 + * A ring slot is one picture of its moment: the field that just arrived goes
-+ * into the half it occupies, and the other half holds the field that came
-+ * with it. That is the layout the block is given - it is handed the picture
-+ * (one line past its start for the bottom field) and reads every other line.
++ * into the half it occupies, and the other half holds the field that came with
++ * it. That is the layout the block is given - it is handed the picture (one
++ * line past its start for the bottom field) and reads every other line.
 + */
 +static void histb_vpss_dei_store(struct histb_vpss_ctx *ctx, const void *src,
 +				 unsigned int stride, unsigned int h,
@@ -2547,12 +2546,12 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
 +}
 +
 +/*
-+ * One motion-adaptive job. A job reads the field it produces, the one before
-+ * it and the two after it out of the ring, so its picture is three fields
-+ * behind the buffer that triggered it, and its timestamp says so; the delay
-+ * is what makes sure every picture a job reads is complete. Until the output
-+ * field has a neighbour on both sides the block has nothing to interpolate
-+ * against, so that frame leaves as the doubled copy bob already produces.
++ * One motion-adaptive job. A job reads the field it produces, the one before it
++ * and the two after it out of the ring, so its picture is three fields behind
++ * the buffer that triggered it, and its timestamp says so; the delay is what
++ * makes sure every picture a job reads is complete. Until the output field has
++ * a neighbour on both sides the block has nothing to interpolate against, so
++ * that frame leaves as the doubled copy bob already produces.
 + */
 +static int histb_vpss_dei_run(struct histb_vpss *vpss,
 +			      struct histb_vpss_ctx *ctx,
@@ -2619,8 +2618,8 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
 +	s[VPSS_TIMEOUT / 4] = 0xffffffff;
 +
 +	/* Field input: the block reads one half of each frame-sized picture,
-+	 * which half the field it produces is, and which half the stream
-+	 * starts with.
++	 * which half the field it produces is, and which half the stream starts
++	 * with.
 +	 */
 +	s[VPSS_CTRL / 4] = VPSS_CTRL_VHD_EN |
 +			  FIELD_PREP(VPSS_CTRL_PROT, 2) |
@@ -2774,10 +2773,10 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
 +		job.out_422 = dst_fmt->fmt422;
 +		job.invert_uv = src_fmt->nv21 != dst_fmt->nv21;
 +		/*
-+		 * A packed pair reaches the sampler in the opposite order to the
-+		 * semi-planar one: with exact luma a YUYV/UYVY frame comes out
-+		 * with U and V exchanged, and the output inversion is the pair
-+		 * swap the rest of the path already uses.
++		 * A packed pair reaches the sampler in the opposite order to
++		 * the semi-planar one: with exact luma a YUYV/UYVY frame comes
++		 * out with U and V exchanged, and the output inversion is the
++		 * pair swap the rest of the path already uses.
 +		 */
 +		if (src_fmt->packed)
 +			job.invert_uv = !job.invert_uv;
@@ -2858,15 +2857,15 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
 +
 +		histb_vpss_pass_fill(&p, &job);
 +		/* Quarter turns go through the block's rotate chain, which
-+		 * programs no crop, no scaler and no sharpening; a job asking for
-+		 * those alongside rotation is refused rather than quietly
++		 * programs no crop, no scaler and no sharpening; a job asking
++		 * for those alongside rotation is refused rather than quietly
 +		 * delivered without them. The port's mirror and flip do not
-+		 * compose with this chain either: an address-encoded frame showed
-+		 * the flip leaving the map untouched and the mirror moving the read
-+		 * window off the frame, and a 4:2:2 quarter turn writes only the
-+		 * first half of the chroma plane. Swapping the chroma order is inert
-+		 * here too (an NV12 request came back byte-identical to the NV21
-+		 * one), so all of it is refused.
++		 * compose with this chain either: an address-encoded frame
++		 * showed the flip leaving the map untouched and the mirror
++		 * moving the read window off the frame, and a 4:2:2 quarter
++		 * turn writes only the first half of the chroma plane. Swapping
++		 * the chroma order is inert here too (an NV12 request came back
++		 * byte-identical to the NV21 one), so all of it is refused.
 +		 */
 +		if (job.in_x || job.in_y || job.sharpness || job.hflip ||
 +		    job.vflip || job.invert_uv || job.in_422 || job.out_422 ||
@@ -2987,8 +2986,8 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
 +
 +	ctx->src_fmt.width = 320;
 +	ctx->src_fmt.height = 240;
-+	/* The defaults carry no client bytesperline, so the stride bound
-+	 * above cannot trip here.
++	/* The defaults carry no client bytesperline, so the stride bound above
++	 * cannot trip here.
 +	 */
 +	histb_vpss_fill_fmt(&histb_vpss_out_fmts[0], &ctx->src_fmt);
 +	ctx->dst_fmt = ctx->src_fmt;
@@ -3076,10 +3075,10 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
 +/*
 + * The block has no reset-done bit (VPSS_START only says that a job is running),
 + * so the completion check is that its constant version word answers again: a
-+ * window that no longer decodes reads 0, and a reset that the CRG refused leaves
-+ * the block unclocked. A failed reset is latched rather than retried blind --
-+ * every later job would otherwise burn the whole 200 ms timeout on a block that
-+ * cannot answer, and the application would only see ETIMEDOUT.
++ * window that no longer decodes reads 0, and a reset that the CRG refused
++ * leaves the block unclocked. A failed reset is latched rather than retried
++ * blind -- every later job would otherwise burn the whole 200 ms timeout on a
++ * block that cannot answer, and the application would only see ETIMEDOUT.
 + */
 +static int histb_vpss_reset(struct histb_vpss *vpss)
 +{
@@ -3142,8 +3141,8 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
 +			return ret;
 +		}
 +	}
-+	/* The unit has to be let out of reset only once its clock runs, the same
-+	 * order the block's own reset below needs.
++	/* The unit has to be let out of reset only once its clock runs, the
++	 * same order the block's own reset below needs.
 +	 */
 +	if (vpss->rst_smmu) {
 +		ret = reset_control_deassert(vpss->rst_smmu);
@@ -3269,8 +3268,8 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
 +		dev_err_probe(&pdev->dev, ret, "cannot bring the block up\n");
 +		goto err_pm_disable;
 +	}
-+	/* Remember what the block answers with, so a later reset can tell
-+	 * "back up" from "the window stopped decoding".
++	/* Remember what the block answers with, so a later reset can tell "back
++	 * up" from "the window stopped decoding".
 +	 */
 +	vpss->version = readl(vpss->regs + vpss->var->version);
 +	if (!vpss->version ||
@@ -3323,10 +3322,10 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
 +	struct histb_vpss *vpss = platform_get_drvdata(pdev);
 +
 +	/*
-+	 * v4l2_m2m_release() is only a kfree() in this tree, so nothing else here
-+	 * waits for a running job; pause the queue and let it finish first, or
-+	 * the shadow image freed below is still a DMA target for that job.
-+	 * This block reports through a polled status word, so there is no
++	 * v4l2_m2m_release() is only a kfree() in this tree, so nothing else
++	 * here waits for a running job; pause the queue and let it finish
++	 * first, or the shadow image freed below is still a DMA target for that
++	 * job. This block reports through a polled status word, so there is no
 +	 * interrupt to mask.
 +	 */
 +	mutex_lock(&vpss->lock);

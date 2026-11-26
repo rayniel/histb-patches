@@ -1,4 +1,4 @@
-From 5a647a6459b3c5d96568d935d513d95da2ca330e Mon Sep 17 00:00:00 2001
+From 52aed315b2180b38b5eae09d0c263809d60c3bc3 Mon Sep 17 00:00:00 2001
 From: David Yang <mmyangfl@gmail.com>
 Date: Wed, 4 Nov 2026 00:17:21 +0800
 Subject: [PATCH] i2c: hix5hd2: SR transaction trace
@@ -12,8 +12,8 @@ have no side effects and sit beside the clear-by-writing path.
 
 Signed-off-by: David Yang <mmyangfl@gmail.com>
 ---
- drivers/i2c/busses/i2c-hix5hd2.c | 69 ++++++++++++++++++++++++++++----
- 1 file changed, 61 insertions(+), 8 deletions(-)
+ drivers/i2c/busses/i2c-hix5hd2.c | 68 ++++++++++++++++++++++++++++----
+ 1 file changed, 60 insertions(+), 8 deletions(-)
 
 --- a/drivers/i2c/busses/i2c-hix5hd2.c
 +++ b/drivers/i2c/busses/i2c-hix5hd2.c
@@ -56,7 +56,7 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
 -	 * The event does arrive, only later than the driver is willing to
 -	 * wait: on a Hi3716CV200 the handler reported I2C_OVER_INTR (SR bit 0)
 -	 * about 30 ms after a 100-jiffies wait -- 1 s at HZ=100 -- had given
--	 * up, ten times in a row.  Why the delivery is late is not settled
+-	 * up, ten times in a row. Why the delivery is late is not settled
 -	 * yet; until it is, wait in slices against a fixed 2 s deadline so a
 -	 * late but real completion returns the transaction's own ACK/NACK
 -	 * rather than -ETIMEDOUT.

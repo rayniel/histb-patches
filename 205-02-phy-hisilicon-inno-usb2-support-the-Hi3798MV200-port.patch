@@ -33,7 +33,7 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
 +	/*
 +	 * Hi3798MV200 has no test port: the window base is the first register
 +	 * of the port's own register file, so strobing a test word there is a
-+	 * plain write to it and resets the board.  Its ports come up with only
++	 * plain write to it and resets the board. Its ports come up with only
 +	 * the reference clock and the resets below.
 +	 */
 +	if (priv->type == PHY_TYPE_2)

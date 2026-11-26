@@ -1,4 +1,4 @@
-From 9bf8bfb8d8b23070d253813d5a4594b8f8c94a56 Mon Sep 17 00:00:00 2001
+From 461a93d8c54e0478cb2f5f6c9ab42870fcd3f038 Mon Sep 17 00:00:00 2001
 From: David Yang <mmyangfl@gmail.com>
 Date: Wed, 4 Nov 2026 00:17:21 +0800
 Subject: [PATCH] bench-harness: bring-up bench content
@@ -6,26 +6,17 @@ Subject: [PATCH] bench-harness: bring-up bench content
 Signed-off-by: David Yang <mmyangfl@gmail.com>
 ---
  arch/arm/mach-hisi/cv200-pmudump.c            |  417 ++
- .../hi3798mv200h-skyworth-stb-psci.dts        |   91 +
+ arch/arm64/boot/dts/hisilicon/Makefile        |    3 +
+ .../hi3798mv200h-skyworth-stb-psci.dts        |   93 +
  .../hi3798mv200h-skyworth-stb-tramp-nowdt.dts |   27 +
- .../hi3798mv200h-skyworth-stb-tramp.dts       |  141 +
+ .../hi3798mv200h-skyworth-stb-tramp.dts       |  146 +
  drivers/gpu/drm/histb/histb-vodump.c          |  421 ++
  .../histb-vdec/histb_vdec_v2_debug.c          |  206 +
  .../histb-vdec/histb_vdec_v2_tables_vp8.h     |   63 +
- .../hisilicon/histb-vdec/histb_vdec_v2_vp8.c  |  870 ++++
- .../histb-vdec/histb_vdec_v5_probe.c          |  659 +++
+ .../hisilicon/histb-vdec/histb_vdec_v2_vp8.c  |  865 ++++
+ .../histb-vdec/histb_vdec_v5_probe.c          |  661 +++
  .../histb-vdec/histb_vdec_v5_probe_data.h     | 4569 +++++++++++++++++
- 10 files changed, 7464 insertions(+)
- create mode 100644 arch/arm/mach-hisi/cv200-pmudump.c
- create mode 100644 arch/arm64/boot/dts/hisilicon/hi3798mv200h-skyworth-stb-psci.dts
- create mode 100644 arch/arm64/boot/dts/hisilicon/hi3798mv200h-skyworth-stb-tramp-nowdt.dts
- create mode 100644 arch/arm64/boot/dts/hisilicon/hi3798mv200h-skyworth-stb-tramp.dts
- create mode 100644 drivers/gpu/drm/histb/histb-vodump.c
- create mode 100644 drivers/media/platform/hisilicon/histb-vdec/histb_vdec_v2_debug.c
- create mode 100644 drivers/media/platform/hisilicon/histb-vdec/histb_vdec_v2_tables_vp8.h
- create mode 100644 drivers/media/platform/hisilicon/histb-vdec/histb_vdec_v2_vp8.c
- create mode 100644 drivers/media/platform/hisilicon/histb-vdec/histb_vdec_v5_probe.c
- create mode 100644 drivers/media/platform/hisilicon/histb-vdec/histb_vdec_v5_probe_data.h
+ 11 files changed, 7471 insertions(+)
 
 --- /dev/null
 +++ b/arch/arm/mach-hisi/cv200-pmudump.c
@@ -449,19 +440,19 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
 +late_initcall(cv200_pmudump_init);
 --- /dev/null
 +++ b/arch/arm64/boot/dts/hisilicon/hi3798mv200h-skyworth-stb-psci.dts
-@@ -0,0 +1,91 @@
+@@ -0,0 +1,93 @@
 +// SPDX-License-Identifier: GPL-2.0-or-later
 +/*
 + * PSCI-chain variant of the Skyworth Hi3798MV200H board description.
 + *
 + * This build is started by upstream TF-A BL31 (plat/hisilicon/hi3798mv200h,
 + * RESET_TO_BL31, entered at EL2 by the ARM32 stage1), not by the spin-table
-+ * trampoline and not by the vendor fastboot's `bootm`.  It differs from the
++ * trampoline and not by the vendor fastboot's `bootm`. It differs from the
 + * shipping board file in the firmware-interface bits only:
 + *
 + *   - the dtsi's psci node (arm,psci-1.0, method smc) stays and the cpus keep
 + *     enable-method = "psci": SMP comes through PSCI CPU_ON and reboot through
-+ *     PSCI SYSTEM_RESET.  &wdg0 is left in the shape the board file gives it --
++ *     PSCI SYSTEM_RESET. &wdg0 is left in the shape the board file gives it --
 + *     BL31's system_reset counts on the wdg0 clock gate being open, and the
 + *     sp805 driver's own behaviour on this part is a thing to measure, not to
 + *     work around.
@@ -471,7 +462,7 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
 + *     0x14000 (image base == reset vector, plus the witness block the chain
 + *     reads back after a reset).
 + *   - bootargs cannot come from the fastboot env on this path, so /chosen
-+ *     carries them.  panic=15 stays until PSCI SYSTEM_RESET is proven on this
++ *     carries them. panic=15 stays until PSCI SYSTEM_RESET is proven on this
 + *     chain; the bringup-era knobs (idle=poll, nohz=off, cpuidle.off) are gone
 + *     because the tick is now delivered and because they mask cpufreq/cpuidle,
 + *     which this board file is supposed to describe honestly.
@@ -501,12 +492,13 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
 +		};
 +
 +		/*
-+		 * A low, reusable pool for the display surfaces: the OEM keeps its
-+		 * graphics fetch address at 0x00d25d00 while this board's framebuffer
-+		 * otherwise lands in the default CMA at the top of the 1 GiB.
-+		 * "reusable" is what makes this a CMA area -- without it the region is
-+		 * set up as a dma pool and binding it to the device fails with -EINVAL,
-+		 * which takes the whole display probe down.
++		 * A low, reusable pool for the display surfaces: the OEM keeps
++		 * its graphics fetch address at 0x00d25d00 while this board's
++		 * framebuffer otherwise lands in the default CMA at the top of
++		 * the 1 GiB. "reusable" is what makes this a CMA area --
++		 * without it the region is set up as a dma pool and binding it
++		 * to the device fails with -EINVAL, which takes the whole
++		 * display probe down.
 +		 */
 +		display_pool: display-pool@1000000 {
 +			compatible = "shared-dma-pool";
@@ -532,7 +524,8 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
 +/*
 + * The playback link has to move to the transmitter in the same build that
 + * enables it: sound-dai on the dummy SPDIF codec never runs the transmitter's
-+ * audio setup, so the samples reach AIAO but the HDMI stream stays unconfigured.
++ * audio setup, so the samples reach AIAO but the HDMI stream stays
++ * unconfigured.
 + */
 +&sound {
 +	playback {
@@ -551,11 +544,11 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
 + * Same as the trampoline variant except that the kernel never claims the SP805,
 + * so nothing in the kernel can stop the boot-alive timer the stage1 stub armed.
 + *
-+ * Why: on 2026-10-21 a NULL dereference inside lima's probe panicked
-+ * at 1.002 s, machine_restart printed "Reboot failed -- System halted" and the
-+ * box is still sitting there, reachable only by pulling power.  Which of the
-+ * two rescue paths was missing in that window is not settled yet (sp805_wdt's
-+ * initcall level and the state the stub left the counter in are both still open
++ * Why: on 2026-10-21 a NULL dereference inside lima's probe panicked at 1.002
++ * s, machine_restart printed "Reboot failed -- System halted" and the box is
++ * still sitting there, reachable only by pulling power. Which of the two rescue
++ * paths was missing in that window is not settled yet (sp805_wdt's initcall
++ * level and the state the stub left the counter in are both still open
 + * questions), so this file removes the kernel from the picture entirely: with
 + * status = "disabled" sp805_wdt never probes, never sets WDOG_HW_RUNNING, and
 + * only the stub's timer can reset the box.
@@ -573,7 +566,7 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
 +};
 --- /dev/null
 +++ b/arch/arm64/boot/dts/hisilicon/hi3798mv200h-skyworth-stb-tramp.dts
-@@ -0,0 +1,141 @@
+@@ -0,0 +1,146 @@
 +// SPDX-License-Identifier: GPL-2.0-or-later
 +/*
 + * Trampoline variant of the Skyworth Hi3798MV200H board description.
@@ -584,32 +577,32 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
 + *   - there is no PSCI firmware under the stub, so every SMC the kernel would
 + *     issue (probing PSCI, bringing up CPUs 1..3) traps instead of working.
 + *     The psci node is deleted and the cpus use spin-table instead: the stub
-+ *     releases cores 1..3 out of reset with RVBAR pointing at its own poll loop,
++ * releases cores 1..3 out of reset with RVBAR pointing at its own poll loop,
 + *     and each cpu-release-addr below is the slot smp_spin_table_cpu_prepare()
 + *     writes __pa_symbol(secondary_holding_pen) into
-+ *     (arch/arm64/kernel/smp_spin_table.c:92).  Those four numbers must match
-+ *     REL_BASE/REL_STRIDE in the stub's tramp.inc, and verify-tramp.py decompiles
++ *     (arch/arm64/kernel/smp_spin_table.c:92). Those four numbers must match
++ * REL_BASE/REL_STRIDE in the stub's tramp.inc, and verify-tramp.py decompiles
 + *     this dtb to check exactly that.
-+ *   - the slots, stub, console lock and per-core stacks live in ordinary RAM the
++ * - the slots, stub, console lock and per-core stacks live in ordinary RAM the
 + *     kernel would hand out as page frames while three cores are still fetching
-+ *     from it, so they get a no-map reserved-memory region.  It is a child of the
++ * from it, so they get a no-map reserved-memory region. It is a child of the
 + *     dtsi's existing reserved-memory node because /memreserve/ cannot be used
 + *     here: dtc requires it between /dts-v1/ and the root node, and this file
 + *     #includes a .dts that already contains both.
 + *   - bootargs cannot come from the fastboot env on this path, so they live in
-+ *     /chosen.  The initrd properties used to live here too, pointing at the
-+ *     archive the loader tftp'd to 0x0c000000; the rootfs is now embedded in the
-+ *     Image (CONFIG_INITRAMFS_SOURCE), so there is nothing for those two numbers
++ *     /chosen. The initrd properties used to live here too, pointing at the
++ * archive the loader tftp'd to 0x0c000000; the rootfs is now embedded in the
++ * Image (CONFIG_INITRAMFS_SOURCE), so there is nothing for those two numbers
 + *     to describe and a stale pair of them made the kernel unpack garbage.
-+ *   - no clk_ignore_unused: it was a bringup crutch for a provider that failed to
++ * - no clk_ignore_unused: it was a bringup crutch for a provider that failed to
 + *     probe (2026-10-20 board run: hi3798mv200-crg returned -22 because
 + *     hisi_pll_prepare rejected bpll), which left the PL011 consumer deferred
-+ *     while clk_disable_unused() gated the very clock earlycon writes to.  Read
++ *     while clk_disable_unused() gated the very clock earlycon writes to. Read
 + *     from the board instead of assumed: in clk_summary every clock in use has
 + *     enable_count >= 1 (clk_uart0 2/2, clk_wdg0 1/1, clk_apb 3/3, clk_ahb 2/2,
 + *     clk_femacif 1/1), and the mux clk_cpu that feeds the running CPU has no
 + *     .is_enabled, so clk_core_is_enabled() falls back to its enable_count and
-+ *     treats it as off.  What does get gated are the six with no consumer at all:
++ * treats it as off. What does get gated are the six with no consumer at all:
 + *     I2C0/1/2, SCI0, SPI0, USB2_OTG_UTMI.
 + */
 +
@@ -617,26 +610,30 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
 +
 +/ {
 +	chosen {
-+		/* panic=15: with the SP805's restart handler as the only way back to
-+		 * the vendor fastboot, a panic must reach machine_restart on its own.
-+		 */
-+		/*
++		/* panic=15: with the SP805's restart handler as the only way
++		 * back to the vendor fastboot, a panic must reach
++		 * machine_restart on its own.
++		 *
 +		 * video=HDMI-A-1:1280x720@60e is here because this bench has no
 +		 * sink on the HDMI output right now (TX_AON_STATE 0xf8ce4028 reads
-+		 * 0, while the vendor fastboot with the capture card wired reads 3),
-+		 * and drm_helper_probe_single_connector_modes() jumps to exit for a
++		 * 0, while the vendor fastboot with the capture card wired
++		 *   reads 3),
++		 * and drm_helper_probe_single_connector_modes() jumps to exit
++		 *   for a
 +		 * disconnected connector -- before drm_helper_probe_add_cmdline_mode()
-+		 * is ever reached.  Three shapes were measured on the board:
-+		 *   - "video=1280x720@60" did nothing at all: the option is looked up
-+		 *     per connector with video_get_options(connector->name), so a
++		 * is ever reached. Three shapes were measured on the board:
++		 * - "video=1280x720@60" did nothing at all: the option is
++		 *   looked up
++		 * per connector with video_get_options(connector->name), so a
 +		 *     nameless option matches no connector (measured: modes=[],
 +		 *     "Cannot find any crtc or sizes" twice).
 +		 *   - the connector name is therefore required, and 'e'
 +		 *     (DRM_FORCE_ON, drm_modes.c:2036) is what makes
-+		 *     drm_probe_helper.c:589 report the connector connected without
++		 * drm_probe_helper.c:589 report the connector connected without
 +		 *     trusting ->detect.
-+		 * 720p60 is exactly the 74.25 MHz the HPLL is already programmed to
-+		 * (clk_vo_hd read back on the board).  Bringup-only.
++		 * 720p60 is exactly the 74.25 MHz the HPLL is already
++		 *   programmed to
++		 * (clk_vo_hd read back on the board). Bringup-only.
 +		 */
 +		bootargs = "console=ttyAMA0,115200 loglevel=4 earlycon panic=15 initcall_debug video=HDMI-A-1:1280x720@60e";
 +	};
@@ -647,12 +644,13 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
 +			no-map;
 +		};
 +		/*
-+		 * A low, reusable pool for the display surfaces (see ledger 161): the
-+		 * displaying OEM keeps its graphics fetch address at 0x00d25d00 while
-+		 * this board took its framebuffer out of the default CMA at 0x3dd00000,
-+		 * at the top of the 1 GiB.  "reusable" is what makes this a CMA area --
-+		 * without it the region was set up as a dma pool and binding it to the
-+		 * device failed with -EINVAL, which took the whole display probe down.
++		 * A low, reusable pool for the display surfaces (see ledger
++		 * 161): the displaying OEM keeps its graphics fetch address at
++		 * 0x00d25d00 while this board took its framebuffer out of the
++		 * default CMA at 0x3dd00000, at the top of the 1 GiB.
++		 * "reusable" is what makes this a CMA area -- without it the
++		 * region was set up as a dma pool and binding it to the device
++		 * failed with -EINVAL, which took the whole display probe down.
 +		 */
 +		display_pool: display-pool@1000000 {
 +			compatible = "shared-dma-pool";
@@ -685,9 +683,9 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
 +};
 +
 +/*
-+ * Board test of the display line (2026-10-22): bring up the VDP channel and
-+ * the transmitter downstream of it. Not for submission while the transmitter
-+ * still has no hot plug interrupt.
++ * Board test of the display line (2026-10-22): bring up the VDP channel and the
++ * transmitter downstream of it. Not for submission while the transmitter still
++ * has no hot plug interrupt.
 + */
 +&vdp {
 +	status = "okay";
@@ -701,7 +699,7 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
 + * The playback link has to move to the transmitter in the same build that
 + * enables it: the board file's &hdmi node is status = "disabled", and ASoC
 + * resolves the codec phandle to a device, so pointing the submitted board file
-+ * at &hdmi would leave the card deferred forever.  Keep the reroute in the
++ * at &hdmi would leave the card deferred forever. Keep the reroute in the
 + * bring-up variant, next to the two enables it depends on.
 + */
 +&sound {
@@ -1416,13 +1414,13 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
 +#endif /* HISTB_VDEC_TABLES_VP8_H */
 --- /dev/null
 +++ b/drivers/media/platform/hisilicon/histb-vdec/histb_vdec_v2_vp8.c
-@@ -0,0 +1,870 @@
+@@ -0,0 +1,865 @@
 +// SPDX-License-Identifier: GPL-2.0-or-later
 +/*
-+ * HiSilicon VDH v2 stateless VP8 decoder (V4L2 codec layer), implemented
-+ * from the Hi3798MV100 measurements and registered on neither part. The
-+ * hardware consumes a fully parsed frame header (slot words D0-D24), three
-+ * reference frame addresses (D32-D35), band-line scratch pointers (D36-D40), a
++ * HiSilicon VDH v2 stateless VP8 decoder (V4L2 codec layer), implemented from
++ * the Hi3798MV100 measurements and registered on neither part. The hardware
++ * consumes a fully parsed frame header (slot words D0-D24), three reference
++ * frame addresses (D32-D35), band-line scratch pointers (D36-D40), a
 + * probability table (D39) and a per-DCT-partition descriptor list stored in
 + * slot words D64+ behind the D63 chain head.
 + *
@@ -1454,9 +1452,7 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
 + * Band-line scratch area inside the pool table region, one 480 KiB buffer per
 + * enum histb_vdec_scratch entry. VP8 references the SED/PMV/RCN/DBLK top
 + * buffers in D36-D40.
-+ */
-+
-+/*
++ *
 + * Hardware protocol code in the VDM_CFG1_VID_STD field for VP8: 12. Both the
 + * dispatch table and the CFG1 write in the vendor firmware use 12; the 13 in
 + * enum histb_vdec_vidstd is the firmware's channel type, which the common start
@@ -1904,8 +1900,7 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
 +	 * segment because the hardware decodes from the handoff position with
 +	 * the D8 seed. The second segment pair is left unused; nothing here
 +	 * shows what the engine does with it.
-+	 */
-+	/*
++	 *
 +	 * The uAPI leaves it open whether first_part_size covers the
 +	 * uncompressed chunk (3 or 10 bytes counted from the payload start) or
 +	 * only the bool-coded data after it; the frame header's own field
@@ -1941,8 +1936,7 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
 +	 * tag adjustment belongs in these offsets. The engine parses the
 +	 * bool-coded header itself, so the header bit count does not enter the
 +	 * partition table.
-+	 */
-+	/*
++	 *
 +	 * The in-tree consumer adds eight bits on top of first_part_offset * 8
 +	 * + first_part_header_bits before locating the macroblock data
 +	 * (drivers/staging/media/hantro/hantro_g1_vp8_dec.c), while this
@@ -2151,8 +2145,7 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
 +	 * tag, so the tag has to be counted once by hand wherever an offset is
 +	 * taken from the start of the payload (bit9, and bit0 already carries
 +	 * it in the control window).
-+	 */
-+	/*
++	 *
 +	 * Offsetting the partition data by the 3-byte frame tag (bit9) makes
 +	 * every job run past the payload: the frame's own sizes add up to the
 +	 * queued length without it, so this driver's payload starts at the
@@ -2289,7 +2282,7 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
 +};
 --- /dev/null
 +++ b/drivers/media/platform/hisilicon/histb-vdec/histb_vdec_v5_probe.c
-@@ -0,0 +1,659 @@
+@@ -0,0 +1,661 @@
 +// SPDX-License-Identifier: GPL-2.0-or-later
 +/*
 + * Bring-up probe for the HiSilicon HiSTB V5R6 decoder.
@@ -2329,8 +2322,8 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
 +
 +/*
 + * The two config words, overridable so that one boot can put several engine
-+ * shapes next to each other. The defaults are the words this generation's
-+ * H.264 channel uses for a new picture.
++ * shapes next to each other. The defaults are the words this generation's H.264
++ * channel uses for a new picture.
 + */
 +static unsigned int cfg0 = ((V5R6_PROBE_MBS - 1) & V5R6_CFG0_MBAMT) |
 +			   V5R6_CFG0_COEFIDX_DETECT | V5R6_CFG0_LD_QMATRIX;
@@ -2390,8 +2383,8 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
 +
 +/*
 + * A literal value for the segment descriptor's first word, which is how the
-+ * engine's own unit and base for that word get measured instead of assumed.
-+ * The reserved value leaves the descriptor as the model above builds it.
++ * engine's own unit and base for that word get measured instead of assumed. The
++ * reserved value leaves the descriptor as the model above builds it.
 + */
 +static unsigned int d0_override = U32_MAX;
 +module_param(d0_override, uint, 0644);
@@ -2439,10 +2432,10 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
 +
 +	/*
 +	 * rbsp_trailing_bits is the stop bit followed by zeros up to the byte
-+	 * boundary, so the padding and the stop bit together are the position of
-+	 * the last set bit counted from the low end. The declared length has to
-+	 * be exact: on this engine even one surplus bit brings the error flag
-+	 * back, and the surplus is then decoded as syntax.
++	 * boundary, so the padding and the stop bit together are the position
++	 * of the last set bit counted from the low end. The declared length has
++	 * to be exact: on this engine even one surplus bit brings the error
++	 * flag back, and the surplus is then decoded as syntax.
 +	 */
 +	while (byte-- > 0) {
 +		u8 value = buf[byte];
@@ -2482,7 +2475,9 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
 +	memset(pic, 0, sizeof(probe->pic));
 +	memset(slice, 0, sizeof(probe->slice));
 +
-+	/* 4:2:0, frame coding, the stimulus's own entropy mode and transform. */
++	/*
++	 * 4:2:0, frame coding, the stimulus's own entropy mode and transform.
++	 */
 +	pic[0] = FIELD_PREP(GENMASK(8, 0), V5R6_PROBE_WIDTH / 16 - 1) |
 +		 FIELD_PREP(GENMASK(24, 16), V5R6_PROBE_HEIGHT / 16 - 1) |
 +		 FIELD_PREP(BIT(25), 1) |
@@ -2492,10 +2487,10 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
 +	pic[1] = histb_vdec_v5_addr_at(recon, msg_shift);
 +
 +	/*
-+	 * Each table gets the offset the vendor's own pool gives it, so a write into
-+	 * one cannot land inside another. The frame's motion-history slot is the
-+	 * only one picked here, from the pool's tail, because the pool keys it per
-+	 * surface rather than per engine.
++	 * Each table gets the offset the vendor's own pool gives it, so a write
++	 * into one cannot land inside another. The frame's motion-history slot
++	 * is the only one picked here, from the pool's tail, because the pool
++	 * keys it per surface rather than per engine.
 +	 */
 +	pic[5] = histb_vdec_v5_addr_at(dec->pool.dma + V5R6_TBL_SED_TOP,
 +				     msg_shift);
@@ -2525,8 +2520,8 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
 +
 +	/*
 +	 * The engine never reads a slice header, so the segment starts behind
-+	 * its header bits, and the stream base is programmed to the granule that
-+	 * holds that bit rather than to the head of the access unit.
++	 * its header bits, and the stream base is programmed to the granule
++	 * that holds that bit rather than to the head of the access unit.
 +	 */
 +	data_bit = seg_bit ? seg_bit :
 +			   slice_byte * 8 + 8 +
@@ -2534,21 +2529,21 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
 +	probe->gran_off = (data_bit / 8) & ~15U;
 +	/* The unit of D0 follows the message words, its base the registers. */
 +	histb_vdec_v5_probe_segment(probe, slice, data_bit, probe->stream_len);
-+	/* An I slice: type code 0 and no reference lists, so only the macroblock
-+	 * level flag of the stimulus is left to state.
++	/* An I slice: type code 0 and no reference lists, so only the
++	 * macroblock level flag of the stimulus is left to state.
 +	 */
 +	slice[7] = HISTB_VDEC_V5_PROBE_DIRECT_8X8 ? BIT(14) : 0;
 +	/*
-+	 * Word 6 carries the absolute slice qp and word 10 the chroma qp offsets.
-+	 * A negative offset is stored as the five-bit two's complement of itself,
-+	 * and with no second offset in the picture parameter set the first stands
-+	 * for both.
++	 * Word 6 carries the absolute slice qp and word 10 the chroma qp
++	 * offsets. A negative offset is stored as the five-bit two's complement
++	 * of itself, and with no second offset in the picture parameter set the
++	 * first stands for both.
 +	 */
 +	slice[6] = FIELD_PREP(GENMASK(31, 26), slice_qp);
 +	cqp = HISTB_VDEC_V5_PROBE_CHROMA_QP & GENMASK(4, 0);
 +	slice[10] = FIELD_PREP(GENMASK(9, 5), cqp) | FIELD_PREP(GENMASK(4, 0), cqp);
-+	/* The slice's own deblocking idc with, unless idc 1 forbids them, the two
-+	 * overrides the stimulus carries.
++	/* The slice's own deblocking idc with, unless idc 1 forbids them, the
++	 * two overrides the stimulus carries.
 +	 */
 +	slice[11] = FIELD_PREP(GENMASK(1, 0), HISTB_VDEC_V5_PROBE_DEBLOCK_IDC);
 +	if (HISTB_VDEC_V5_PROBE_DEBLOCK_IDC != 1) {
@@ -2856,8 +2851,8 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
 +	histb_vdec_v5_probe_diff(probe, pool_before, recon_before);
 +
 +	/*
-+	 * Twice more, because a launch that finishes later than the poll
-+	 * window would otherwise read as a launch that produced nothing.
++	 * Twice more, because a launch that finishes later than the poll window
++	 * would otherwise read as a launch that produced nothing.
 +	 */
 +	msleep(200);
 +	pr_info("histb-vdec5: -- 200 ms --\n");
@@ -7521,3 +7516,15 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
 +};
 +
 +#endif /* HISTB_VDEC_V5_PROBE_DATA_H */
+--- a/arch/arm64/boot/dts/hisilicon/Makefile
++++ b/arch/arm64/boot/dts/hisilicon/Makefile
+@@ -4,6 +4,9 @@ dtb-$(CONFIG_ARCH_HISI) += hi3670-hikey9
+ dtb-$(CONFIG_ARCH_HISI) += hi3798cv200-poplar.dtb
+ dtb-$(CONFIG_ARCH_HISI) += hi3798mv200-hc2910-2aghd05.dtb
+ dtb-$(CONFIG_ARCH_HISI) += hi3798mv200h-skyworth-stb.dtb
++dtb-$(CONFIG_ARCH_HISI) += hi3798mv200h-skyworth-stb-psci.dtb
++dtb-$(CONFIG_ARCH_HISI) += hi3798mv200h-skyworth-stb-tramp.dtb
++dtb-$(CONFIG_ARCH_HISI) += hi3798mv200h-skyworth-stb-tramp-nowdt.dtb
+ dtb-$(CONFIG_ARCH_HISI) += hi6220-hikey.dtb
+ dtb-$(CONFIG_ARCH_HISI) += hip05-d02.dtb
+ dtb-$(CONFIG_ARCH_HISI) += hip06-d03.dtb

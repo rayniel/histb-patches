@@ -9,7 +9,9 @@ The EC6108V9C is a Hi3798MV100 board: eMMC pinconf and reset GPIO, IR
 receiver, three status LEDs, the AIAO card whose playback codec is the
 transmitter DAI, and a reusable media pool the display controller, the
 decoder and the VPSS share, because a frame buffer has to be physically
-contiguous and this part has no display-side MMU.
+contiguous and this part has no display-side MMU. The three PMOC PWM
+converters that make the SoC's rails live here too, and cpu0 takes its
+supply from the CPU one.
 
 The thermal zone feeds off the SoC tsensor with an 85C passive trip and
 a 115C critical one, cooling through cpu0.
@@ -21,8 +23,8 @@ Signed-off-by: Hongfu Yang <yanghf_0@126.com>
 Signed-off-by: David Yang <mmyangfl@gmail.com>
 ---
  arch/arm/boot/dts/hisilicon/Makefile          |   3 +-
- .../dts/hisilicon/hi3798mv100-ec6108v9c.dts   | 410 ++++++++++++++++++
- 2 files changed, 412 insertions(+), 1 deletion(-)
+ .../dts/hisilicon/hi3798mv100-ec6108v9c.dts   | 452 ++++++++++++++++++
+ 2 files changed, 454 insertions(+), 1 deletion(-)
  create mode 100644 arch/arm/boot/dts/hisilicon/hi3798mv100-ec6108v9c.dts
 
 --- a/arch/arm/boot/dts/hisilicon/Makefile
@@ -39,7 +41,7 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
  dtb-$(CONFIG_ARCH_SD5203) += \
 --- /dev/null
 +++ b/arch/arm/boot/dts/hisilicon/hi3798mv100-ec6108v9c.dts
-@@ -0,0 +1,410 @@
+@@ -0,0 +1,452 @@
 +// SPDX-License-Identifier: GPL-2.0-or-later OR MIT
 +/*
 + * Copyright (c) 2023 David Yang
@@ -92,6 +94,48 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
 +
 +	chosen {
 +		stdout-path = "serial0:115200n8";
++	};
++
++	/*
++	 * The PMOC PWM converters, and the cluster supply off the CPU one.
++	 * They rise as the duty cycle falls, hence the inverted
++	 * pwm-dutycycle-range; the signals they take are &pmoc's PWM0 to
++	 * PWM2: core (PMC6), CPU (PMC7), GPU (PMC8).
++	 */
++	vddcore: regulator-core {
++		compatible = "pwm-regulator";
++		pwms = <&pmoc 0 10000>;
++		pwm-dutycycle-range = <100 0>;
++		regulator-name = "vdd-core";
++		regulator-min-microvolt = <900000>;
++		regulator-max-microvolt = <1315000>;
++		regulator-always-on;
++	};
++
++	vddcpu: regulator-cpu {
++		compatible = "pwm-regulator";
++		pwms = <&pmoc 1 10000>;
++		pwm-dutycycle-range = <100 0>;
++		regulator-name = "vdd-cpu";
++		regulator-min-microvolt = <920000>;
++		regulator-max-microvolt = <1495000>;
++		regulator-always-on;
++	};
++
++	vddgpu: regulator-gpu {
++		compatible = "pwm-regulator";
++		pwms = <&pmoc 2 10000>;
++		pwm-dutycycle-range = <100 0>;
++		regulator-name = "vdd-gpu";
++		regulator-min-microvolt = <900000>;
++		regulator-max-microvolt = <1320000>;
++		regulator-always-on;
++	};
++
++	cpus {
++		cpu@0 {
++			cpu-supply = <&vddcpu>;
++		};
 +	};
 +
 +	i2c_hdmi: i2c-hdmi {

@@ -1,5 +1,5 @@
-From 66145644d9faaf984a4b4ec0d816073aa4326891 Mon Sep 17 00:00:00 2001
-From: Yang Xiwen <forbidden405@outlook.com>
+From e3bb505ca85bf76bd77c40a7e9c86e06aa3b779b Mon Sep 17 00:00:00 2001
+From: David Yang <mmyangfl@gmail.com>
 Date: Wed, 5 Apr 2023 15:49:18 +0800
 Subject: [PATCH 2/2] clk: hisilicon: add CRG driver for Hi3798MV200 SoC
 
@@ -36,19 +36,19 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
 ---
  drivers/clk/hisilicon/Kconfig           |   10 +
  drivers/clk/hisilicon/Makefile          |    1 +
- drivers/clk/hisilicon/crg-hi3798mv200.c | 1276 +++++++++++++++++++++++
- 3 files changed, 1292 insertions(+)
+ drivers/clk/hisilicon/crg-hi3798mv200.c | 1287 +++++++++++++++++++++++
+ 3 files changed, 1298 insertions(+)
  create mode 100644 drivers/clk/hisilicon/crg-hi3798mv200.c
 
 --- /dev/null
 +++ b/drivers/clk/hisilicon/crg-hi3798mv200.c
-@@ -0,0 +1,1281 @@
+@@ -0,0 +1,1287 @@
 +// SPDX-License-Identifier: GPL-2.0-or-later
 +/*
 + * Hi3798MV200 Clock and Reset Generator Driver
 + *
-+ * Copyright (c) 2024 Yang Xiwen <forbidden405@outlook.com>
-+ * Copyright (c) 2016 HiSilicon Technologies Co., Ltd.
++ * Copyright (c) 2024 Yang Xiwen <forbidden405@outlook.com> Copyright (c) 2016
++ * HiSilicon Technologies Co., Ltd.
 + */
 +
 +#include <dt-bindings/clock/hisilicon,hi3798mv200-crg.h>
@@ -196,26 +196,27 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
 +	ext_netphy_mux_p, ARRAY_SIZE(ext_netphy_mux_p),
 +		0, 0xcc, 6, 1, 0, mux_table_1bit, },
 +	/*
-+	 * The master clock the AIAO ports divide.  PERI_CRG70 bit 21 picks the
-+	 * source and the ports turn it into mclk with their own 27-bit fractional
-+	 * divider, so the divider cannot be modelled here and the consumer only
-+	 * ever reads this clock's rate.  Bit 21 is left as the boot loader set
-+	 * it, because nothing here moves it.  The rate the ports actually divide
-+	 * is half of this, which clk_aiao_mclk below describes.
++	 * The master clock the AIAO ports divide. PERI_CRG70 bit 21 picks the
++	 * source and the ports turn it into mclk with their own 27-bit
++	 * fractional divider, so the divider cannot be modelled here and the
++	 * consumer only ever reads this clock's rate. Bit 21 is left as the
++	 * boot loader set it, because nothing here moves it. The rate the ports
++	 * actually divide is half of this, which clk_aiao_mclk below describes.
 +	 */
 +	{ HI3798MV200_AIAO_MCLK_SRC, "clk_aiao_mclk_sel", aiao_mclk_mux_p,
 +		ARRAY_SIZE(aiao_mclk_mux_p), 0, 0x118, 21, 1, 0, mux_table_1bit, },
 +	/*
-+	 * The VDP root and its two pixel-processor work clocks.  CRG54 bit 27
-+	 * picks the root between a 333 MHz and a 250 MHz source, and CRG211 bits
-+	 * 28:24 then divide that choice by (N+1) to make clk_vdp_ini.  Each
++	 * The VDP root and its two pixel-processor work clocks. CRG54 bit 27
++	 * picks the root between a 333 MHz and a 250 MHz source, and CRG211
++	 * bits 28:24 then divide that choice by (N+1) to make clk_vdp_ini. Each
 +	 * pipe then takes either that root directly or a divided copy of it:
 +	 * the divide *by-two-or-four* choice is one bit (CRG211 bit 20 for
-+	 * hd_ppc, bit 17 for sd_ppc) and the *root-or-divided* choice is another
-+	 * (bit 22 and bit 21), and the two are not adjacent, so each pipe needs
-+	 * two muxes in series rather than one two-bit field.  The vendor's own
-+	 * clock helper spells the three resulting settings as ALL (select bit
-+	 * clear), HALF (select set, divide bit clear) and QUARTER (both set).
++	 * hd_ppc, bit 17 for sd_ppc) and the *root-or-divided* choice is
++	 * another (bit 22 and bit 21), and the two are not adjacent, so each
++	 * pipe needs two muxes in series rather than one two-bit field. The
++	 * vendor's own clock helper spells the three resulting settings as ALL
++	 * (select bit clear), HALF (select set, divide bit clear) and QUARTER
++	 * (both set).
 +	 */
 +	{ HI3798MV200_VDP_SEL_CLK, "clk_vdp_sel", vdp_sel_mux_p,
 +		ARRAY_SIZE(vdp_sel_mux_p), 0, 0xd8, 27, 1, 0, mux_table_1bit, },
@@ -235,12 +236,12 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
 +static u32 mmc_phase_degrees[] = {0, 45, 90, 135, 180, 225, 270, 315};
 +
 +/*
-+ * The stage between the root select and the pixel processors: CRG211 bits
-+ * 28:24 divide by (N+1), so the five-bit field covers one through
-+ * thirty-two without a table.  The vendor's bring-up writes 0x3, a divide by
-+ * four, for the 1080p30-class formats, and the data sheet gives the reset
-+ * value of the word as 0x01007fcf, which has 0x1 in this field; both were
-+ * read off a working board.
++ * The stage between the root select and the pixel processors: CRG211 bits 28:24
++ * divide by (N+1), so the five-bit field covers one through thirty-two without
++ * a table. The vendor's bring-up writes 0x3, a divide by four, for the
++ * 1080p30-class formats, and the data sheet gives the reset value of the word
++ * as 0x01007fcf, which has 0x1 in this field; both were read off a working
++ * board.
 + */
 +static struct hisi_divider_clock hi3798mv200_divider_clks[] = {
 +	{ HI3798MV200_VDP_INI_CLK, "clk_vdp_ini", "clk_vdp_sel", 0,
@@ -249,18 +250,18 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
 +
 +/*
 + * The AIAO port dividers sit behind a halving stage: a port produces half the
-+ * byte rate that the CRG70 source mux and the port divider word predict.
-+ * Which stage does it is unresolved -- the manual lists an epll_fout1 output
-+ * that the aiao_mclk_sel description does not mention -- but the ratio is the
-+ * same on hi3798mv100, whose vendor divider tables solve against half the
-+ * 491.52 MHz audio PLL.
++ * byte rate that the CRG70 source mux and the port divider word predict. Which
++ * stage does it is unresolved -- the manual lists an epll_fout1 output that the
++ * aiao_mclk_sel description does not mention -- but the ratio is the same on
++ * hi3798mv100, whose vendor divider tables solve against half the 491.52 MHz
++ * audio PLL.
 + */
 +static struct hisi_fixed_factor_clock hi3798mv200_fixed_factor_clks[] = {
 +	{ HI3798MV200_AIAO_MCLK_CLK, "clk_aiao_mclk", "clk_aiao_mclk_sel",
 +		1, 2, 0, },
 +	/*
-+	 * The divided copies each pixel processor can be switched to
-+	 * (CRG211 bit 20 and bit 17 pick between these two).
++	 * The divided copies each pixel processor can be switched to (CRG211
++	 * bit 20 and bit 17 pick between these two).
 +	 */
 +	{ HI3798MV200_VDP_INI_2D, "clk_vdp_ini_2d", "clk_vdp_ini",
 +		1, 2, 0, },
@@ -325,14 +326,13 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
 +	{ HI3798MV200_MMC_CIU_CLK, "clk_mmc_ciu", "mmc_mux",
 +		CLK_SET_RATE_PARENT, 0xa0, 1, 0, },
 +	/*
-+	 * Ethernet.  CRG51 pairs each clock enable with a soft-reset request
-+	 * bit (gsf_srst_req[0] / gsf_cken[1] and gmac_if_srst_req[2] /
++	 * Ethernet. CRG51 pairs each clock enable with a soft-reset request bit
++	 * (gsf_srst_req[0] / gsf_cken[1] and gmac_if_srst_req[2] /
 +	 * gmac_if_cken[3]), so the gates are bits 1 and 3 -- the same split the
 +	 * vendor clock table makes, where HIGMAC_MAC0_CLK carries mask 0x2 and
 +	 * HIGMAC_MAC_IF0_CLK mask 0x8 (per the vendor's register header, and
-+	 * clk-hi3798mv200.c:72-73).
-+	 * The three reset request bits belong to the reset provider, which the
-+	 * MAC node asks for by name.
++	 * clk-hi3798mv200.c:72-73). The three reset request bits belong to the
++	 * reset provider, which the MAC node asks for by name.
 +	 */
 +	{ HI3798MV200_GMAC_CLK, "clk_gmac", "gmac_mux",
 +		CLK_SET_RATE_PARENT, 0xcc, 1, 0, },
@@ -383,19 +383,19 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
 +	{ HI3798MV200_USB3_UTMI_CLK, "clk_u3_utmi", "60m",
 +		CLK_SET_RATE_PARENT, 0xb0, 4, 0 },
 +	/*
-+	 * The watchdog gate is critical: the counter behind it is the
-+	 * board's last reset path, and on this part a clock-gated block
-+	 * drops writes and never answers reads -- a gate someone else can
-+	 * close is not a safety net.
++	 * The watchdog gate is critical: the counter behind it is the board's
++	 * last reset path, and on this part a clock-gated block drops writes
++	 * and never answers reads -- a gate someone else can close is not a
++	 * safety net.
 +	 */
 +	{ HI3798MV200_WDG0_CLK, "clk_wdg0", "clk_osc",
 +		CLK_IS_CRITICAL, 0x178, 0, 0 },
 +	/*
-+	 * GPU.  The block enable is CRG53 bit 0, and the two pixel processors
++	 * GPU. The block enable is CRG53 bit 0, and the two pixel processors
 +	 * have their own gates in CRG53 bits 9:8; the vendor's enable sets all
 +	 * three with one write, and lima is handed only two clock specifiers,
 +	 * so the PP gates are chained as each other's parents and enabling
-+	 * "core" pulls PP1 then PP0.  CRG73 bits[2:0] selects the GPU PLL
++	 * "core" pulls PP1 then PP0. CRG73 bits[2:0] selects the GPU PLL
 +	 * frequency and stays as the boot loader left it; moving it requires
 +	 * the PMC power-good sequence, so this clock has no set_rate.
 +	 */
@@ -406,9 +406,9 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
 +	{ HI3798MV200_GPU_PP1_CLK, "clk_gpu_pp1", "200m",
 +		0, 0xd4, 9, 0 },
 +	/*
-+	 * AIAO audio.  CRG70 bit 0 gates the block's working clock, bit 4 is its
++	 * AIAO audio. CRG70 bit 0 gates the block's working clock, bit 4 is its
 +	 * soft reset and reaches the block only while it is clocked, and bit 22
-+	 * picks that clock between 100 and 50 MHz.  Bit 22 is left as the boot
++	 * picks that clock between 100 and 50 MHz. Bit 22 is left as the boot
 +	 * loader set it and is therefore not modelled: the gate is hung on the
 +	 * fixed clock it selects, the way the GPU gate is hung on its boot
 +	 * selector value.
@@ -417,9 +417,9 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
 +};
 +
 +/*
-+ * Clock gates of the display path.  Each one is a single bit, because the
++ * Clock gates of the display path. Each one is a single bit, because the
 + * binding header already publishes one id per gate and a bit with its own clock
-+ * is what keeps one owner per bit.  These use their own provider rather than
++ * is what keeps one owner per bit. These use their own provider rather than
 + * hisi_gate_clock because none of them has a parent that can be named before
 + * the pixel-clock chain is modelled, and hisi_gate_clock always reports one
 + * parent.
@@ -478,23 +478,23 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
 +
 +/*
 + * CRG54 holds the channel gates, CRG211 the gates of the VDP's processing
-+ * units, CRG67/68 those of the HDMI transmitter.  Every one of them is a clock
++ * units, CRG67/68 those of the HDMI transmitter. Every one of them is a clock
 + * of its own, so that releasing the display path can never leave a gate of the
-+ * same word claimed by somebody else.  The ones a boot logo already runs
-+ * through carry CLK_IS_CRITICAL until the display driver asks for them itself:
-+ * without that, clk_disable_unused() takes the picture away at the end of boot.
-+ * Bit 6 stays unheld because the vendor's own display bring-up clears it, and
-+ * the SD channel gate (bit 2) is left to its id -- an HD picture runs without
-+ * it, which the vendor's running system shows by holding it clear.
++ * same word claimed by somebody else. The ones a boot logo already runs through
++ * carry CLK_IS_CRITICAL until the display driver asks for them itself: without
++ * that, clk_disable_unused() takes the picture away at the end of boot. Bit 6
++ * stays unheld because the vendor's own display bring-up clears it, and the SD
++ * channel gate (bit 2) is left to its id -- an HD picture runs without it,
++ * which the vendor's running system shows by holding it clear.
 + *
 + * Bit 4 is where the two decodes the SDK carries disagree: the Hi3798MV200 one
-+ * calls bits 5:4 reserved, the Hi3798MV210 one names bit 4 vo_hd_cken.  The
-+ * live readings settle it for this board: a system that is displaying holds
++ * calls bits 5:4 reserved, the Hi3798MV210 one names bit 4 vo_hd_cken. The live
++ * readings settle it for this board: a system that is displaying holds
 + * PERI_CRG54 = 0x400d0019, while this kernel on a fresh boot leaves 0x400d0009,
 + * so bit 4 is the only display-path CRG54 bit the working system holds that we
-+ * do not.  It is not offered as its own gate here, because nothing would be
-+ * left to ask for it after the existing VO_HD id: the HD pixel clock that CRG54
-+ * bit 16 selects and bits 19:18 divide is modelled as
++ * do not. It is not offered as its own gate here, because nothing would be left
++ * to ask for it after the existing VO_HD id: the HD pixel clock that CRG54 bit
++ * 16 selects and bits 19:18 divide is modelled as
 + * hi3798mv200_clk_register_hd_pix(), and that clock's prepare raises bit 4, so
 + * the gate goes up before any consumer may touch the channel block.
 + */
@@ -514,26 +514,24 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
 +	 * CRG54 bit 31, vdp_cfg_cken, is deliberately not modelled: it does not
 +	 * take a write from the ARM side, while the rest of the same word does,
 +	 * both with VDP_2 in reset and after its reset request (CRG211 bit 29)
-+	 * was cleared.  A clock whose .is_prepared could never report true would
++	 * was cleared. A clock whose .is_prepared could never report true would
 +	 * only make the display driver wait on something that does not exist.
 +	 * Its id stays published but unimplemented.
-+	 */
-+	/*
-+	 * The selectors CRG54 bits 25 (hdmi_clk_sel), 26 (vo_sd_hdmi_clk_sel) and
-+	 * 27 (vdp_clk_sel) are left at the value the boot leaves: nobody here
-+	 * claims them, and the vendor's own running configuration leaves them
-+	 * clear too -- its PERI_CRG54 reads 0x400d0019 while displaying (the OEM
-+	 * oracle snapshot), i.e. nothing above bit 19 except bit 30.  Bits 24..20
-+	 * and 28 are reserved in this part's decode per the vendor's register
-+	 * header, so they stay out of the table as well.
-+	 * Of the remaining two, bit 29 (vo_hd_hdmi_clk_sel) belongs to the HD
++	 *
++	 * The selectors CRG54 bits 25 (hdmi_clk_sel), 26 (vo_sd_hdmi_clk_sel)
++	 * and 27 (vdp_clk_sel) are left at the value the boot leaves: nobody
++	 * here claims them, and the vendor's own running configuration leaves
++	 * them clear too -- its PERI_CRG54 reads 0x400d0019 while displaying
++	 * (the OEM oracle snapshot), i.e. nothing above bit 19 except bit 30.
++	 * Bits 24..20 and 28 are reserved in this part's decode per the
++	 * vendor's register header, so they stay out of the table as well. Of
++	 * the remaining two, bit 29 (vo_hd_hdmi_clk_sel) belongs to the HD
 +	 * pixel clock below, whose prepare clears it, and bit 30 (vou_srst_req)
-+	 * belongs to the display driver through its syscon regmap: the OEM value
-+	 * has both as we set them (29 clear, 30 raised), which is the cross-check
-+	 * that this split matches how the block is really run.
-+	 */
-+	/*
-+	 * CRG211: the units of the display path.  These are raised by this driver
++	 * belongs to the display driver through its syscon regmap: the OEM
++	 * value has both as we set them (29 clear, 30 raised), which is the
++	 * cross-check that this split matches how the block is really run.
++	 *
++	 * CRG211: the units of the display path. These are raised by this driver
 +	 * rather than inherited: after both a cold power cycle and a warm reset the
 +	 * board reads the whole gate field as 0, so nothing can assume the boot
 +	 * left them on.
@@ -567,36 +565,42 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
 +	  BIT(4), BIT(4), CLK_IS_CRITICAL, },
 +	{ HI3798MV200_HDMITX_CTRL_AS_CLK, "clk_hdmitx_as", 0x10c,
 +	  BIT(5), BIT(5), CLK_IS_CRITICAL, },
-+	/* CRG68: the transmitter PHY's TMDS gate; bits 4 and 5 are its resets. */
++	/*
++	 * CRG68: the transmitter PHY's TMDS gate; bits 4 and 5 are its resets.
++	 */
 +	{ HI3798MV200_HDMITX_PHY_TMDS_CLK, "clk_hdmitx_tmds", 0x110,
 +	  BIT(0), BIT(0), CLK_IS_CRITICAL, },
 +	/*
-+	 * CRG31/33/35: the image and video codecs' bus and core gates, one clock
-+	 * per bit so that releasing one codec cannot raise another's.  Bits 4 of
-+	 * the same words are their soft resets and belong to the reset provider.
++	 * CRG31/33/35: the image and video codecs' bus and core gates, one
++	 * clock per bit so that releasing one codec cannot raise another's.
++	 * Bits 4 of the same words are their soft resets and belong to the
++	 * reset provider.
 +	 *
 +	 * The VDH's own clock ids stay published but unimplemented: this part's
 +	 * CRG30 has no enable and no reset field at all, only the selector at
 +	 * bits 9:8 and the pulse-skipping configuration at bits 17:12, and the
 +	 * block answers with the CRG30 the boot leaves (0x300) without anything
-+	 * being raised here.  A
-+	 * gate whose .is_prepared could never report true would only make the
-+	 * decoder wait on something this silicon does not have.  CRG207 is out
-+	 * for the same reason: the V5R6 core carries its own MMU instead.
++	 * being raised here. A gate whose .is_prepared could never report true
++	 * would only make the decoder wait on something this silicon does not
++	 * have. CRG207 is out for the same reason: the V5R6 core carries its
++	 * own MMU instead.
 +	 */
 +	{ HI3798MV200_JPGD_CLK, "clk_jpgd", 0x7c, BIT(0), BIT(0), 0, },
 +	{ HI3798MV200_PGD_CLK, "clk_pgd", 0x84, BIT(0), BIT(0), 0, },
 +	{ HI3798MV200_VENV_CLK, "clk_venc", 0x8c, BIT(0), BIT(0), 0, },
 +	{ HI3798MV200_VENV_AXI_CLK, "clk_venc_axi", 0x8c, BIT(1), BIT(1), 0, },
-+	/* CRG203/205/210: the same codecs' SMMU gates, bit 4 being their reset. */
++	/*
++	 * CRG203/205/210: the same codecs' SMMU gates, bit 4 being their reset.
++	 */
 +	{ HI3798MV200_VENC_SMMU_CLK, "clk_venc_smmu", 0x32c, BIT(0), BIT(0), 0, },
 +	{ HI3798MV200_JPGD_SMMU_CLK, "clk_jpgd_smmu", 0x334, BIT(0), BIT(0), 0, },
 +	{ HI3798MV200_PGD_SMMU_CLK, "clk_pgd_smmu", 0x348, BIT(0), BIT(0), 0, },
 +	/*
-+	 * CRG60 and CRG209: the video processor and its SMMU. Bit 4 of each word
-+	 * is the reset request, and the block only answers its version word once
-+	 * that request is dropped -- measured on the board (0 while held, 0x4000
-+	 * released), which is the same hand the vendor's own bring-up plays.
++	 * CRG60 and CRG209: the video processor and its SMMU. Bit 4 of each
++	 * word is the reset request, and the block only answers its version
++	 * word once that request is dropped -- measured on the board (0 while
++	 * held, 0x4000 released), which is the same hand the vendor's own
++	 * bring-up plays.
 +	 */
 +	{ HI3798MV200_VPSS_CLK, "clk_vpss", 0xf0, BIT(0), BIT(0), 0, },
 +	{ HI3798MV200_VPSS_SMMU_CLK, "clk_vpss_smmu", 0x344, BIT(0), BIT(0), 0, },
@@ -639,31 +643,31 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
 +}
 +
 +/*
-+ * The pixel clock of the HD channel.  PERI_CRG_PLL10 and PERI_CRG_PLL11
++ * The pixel clock of the HD channel. PERI_CRG_PLL10 and PERI_CRG_PLL11
 + * configure the display FPLL, CRG54 bit 16 picks which channel PLL the HD path
 + * listens to (1 is the one in PLL10/PLL11, which the vendor calls
 + * DISP_CLOCK_SOURCE_HD0), and CRG54 bits 19:18 divide what it gets: code 0
-+ * divides by two, code 1 by four, and codes 2 and 3 both pass it through.
-+ * What reaches the channel is therefore
++ * divides by two, code 1 by four, and codes 2 and 3 both pass it through. What
++ * reaches the channel is therefore
 + *
 + *     (FBDIV + FRAC / 2^24) * FREF / REFDIV / PSTDIV1 / PSTDIV2 / 4 / div
 + *
-+ * which is the vendor's own relation.  Its display bring-up looks for a VCO of
++ * which is the vendor's own relation. Its display bring-up looks for a VCO of
 + * pixclk * 4 * PSTDIV1 * PSTDIV2 strictly between 800 MHz and 2400 MHz, takes
 + * the first reference divider that divides both FREF and that VCO without
 + * remainder, requires FBDIV strictly between 16 and 2400, and sets PLL11 bit 25
-+ * with the result.  The board matches it: the vendor's running system holds
++ * with the result. The board matches it: the vendor's running system holds
 + * PLL10 = 0x11800000 and PLL11 = 0x00001031, which is (49 + 1/2) * 24 MHz =
 + * 1188 MHz over post dividers of 1 and 1, with CRG54 bits 19:18 = 3, and 1188
 + * over four is the 297 MHz that 3840x2160@30 adds up to.
 + *
-+ * Two things are left out on purpose.  FRAC is read back but never written:
-+ * bit 25 of PLL11 asks the PLL to keep to integers, an exact solution came out
-+ * of the same search for every mode this panel lists, and the vendor only
-+ * reaches for the fraction when its own +/-0.03 % walk over the request fails.
-+ * And no lock status is waited on: CRG84 does carry a seven-bit pll_lock field
-+ * and the SDK defines it, but nothing in the vendor tree reads it for this PLL
-+ * and no document here says which of the seven bits is the display one.
++ * Two things are left out on purpose. FRAC is read back but never written: bit
++ * 25 of PLL11 asks the PLL to keep to integers, an exact solution came out of
++ * the same search for every mode this panel lists, and the vendor only reaches
++ * for the fraction when its own +/-0.03 % walk over the request fails. And no
++ * lock status is waited on: CRG84 does carry a seven-bit pll_lock field and the
++ * SDK defines it, but nothing in the vendor tree reads it for this PLL and no
++ * document here says which of the seven bits is the display one.
 + */
 +#define CRG_PLL10			0x28
 +#define  PLL10_PSTDIV1			GENMASK(30, 28)
@@ -710,7 +714,9 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
 +	u32		div;
 +};
 +
-+/* Products of two three-bit post dividers, in the order the vendor walks them. */
++/*
++ * Products of two three-bit post dividers, in the order the vendor walks them.
++ */
 +static const u8 hi3798mv200_hd_pix_postdivs[] = {
 +	1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 12, 14, 15, 16, 18, 20, 21, 24, 25, 28,
 +	30, 35, 36, 42, 49,
@@ -739,7 +745,7 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
 +}
 +
 +/*
-+ * Solve for one channel divider.  Only solutions that divide out exactly are
++ * Solve for one channel divider. Only solutions that divide out exactly are
 + * accepted, so the rate reported back is always the rate that was asked for.
 + */
 +static int hi3798mv200_hd_pix_solve_div(unsigned long rate, unsigned long ref,
@@ -880,7 +886,7 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
 +}
 +
 +/*
-+ * Put one solved configuration into the clock generator.  CRG54 is
++ * Put one solved configuration into the clock generator. CRG54 is
 + * read-modify-written, never written whole: the same word holds the reset
 + * request of the whole display unit and the gates of the channel next to this
 + * one, and the vendor's own whole-word write of it cannot raise the VDP's
@@ -910,13 +916,13 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
 +
 +	/*
 +	 * The transmitter's TMDS clock is divided out of this same FPLL, so a
-+	 * second request for a rate already in hardware must not pick a different
-+	 * valid topology: the solver prefers pass-through over the channel divider
-+	 * and would move the post dividers underneath the TMDS clock.  Measured on
-+	 * the board: after one rebind CRG_PLL10/11 and CRG54's vo_hd_clk_div all
-+	 * differ from the first
-+	 * boot, and the sink stops locking.  Reproduce the stored configuration
-+	 * instead of solving again.
++	 * second request for a rate already in hardware must not pick a
++	 * different valid topology: the solver prefers pass-through over the
++	 * channel divider and would move the post dividers underneath the TMDS
++	 * clock. Measured on the board: after one rebind CRG_PLL10/11 and
++	 * CRG54's vo_hd_clk_div all differ from the first boot, and the sink
++	 * stops locking. Reproduce the stored configuration instead of solving
++	 * again.
 +	 */
 +	if (clk->applied_rate == rate) {
 +		cfg.rate = rate;
@@ -942,11 +948,11 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
 +}
 +
 +/*
-+ * Point the channel select at the PLL this clock is built from.  The select is
++ * Point the channel select at the PLL this clock is built from. The select is
 + * not a detail of setting a rate: while it still names the other source, a
 + * request to the display register file downstream of it is never answered, and
 + * the bus keeps the transaction outstanding -- that is how this board was found
-+ * hanging in earlier rounds.  So it belongs to prepare, before any consumer may
++ * hanging in earlier rounds. So it belongs to prepare, before any consumer may
 + * touch that register file, and not only to set_rate.
 + */
 +static int hi3798mv200_hd_pix_prepare(struct clk_hw *hw)
@@ -956,7 +962,7 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
 +
 +	/*
 +	 * Bit 29 is the clk_vo_hd : TMDS clock ratio and only the SD formats
-+	 * want 1:2.  With it set the whole VDP register file stops answering
++	 * want 1:2. With it set the whole VDP register file stops answering
 +	 * (reads 0, writes dropped); the board shows this reversibly, so the HD
 +	 * path pins it to 1:1 here, before any consumer reaches that file.
 +	 *
@@ -1012,29 +1018,29 @@ Signed-off-by: David Yang <mmyangfl@gmail.com>
 +static const struct hisi_pll_clock hi3798mv200_plls[] = {
 +	{ HI3798MV200_APLL_CLK, "apll", "clk_osc", CLK_IS_CRITICAL, 0x0 },
 +	/*
-+	 * bpll is not marked critical.  It feeds the PCIe/ComboPHY 100 MHz
++	 * bpll is not marked critical. It feeds the PCIe/ComboPHY 100 MHz
 +	 * reference, which a boot loader may leave unprogrammed on a board that
 +	 * does not use those ports, and then its two CRG words read back all
-+	 * zero.  CLK_IS_CRITICAL makes clk_core_init() prepare it right away,
++	 * zero. CLK_IS_CRITICAL makes clk_core_init() prepare it right away,
 +	 * hisi_pll_prepare() rejects the all-zero dividers with -EINVAL and
-+	 * hi3798mv200-crg fails to probe with -22 -- which takes the whole clock
-+	 * provider with it, so every consumer (PL011, eMMC, FEMAC) defers and
-+	 * the board prints nothing past "clk: Disabling unused clocks".  Left
-+	 * non-critical it simply has no rate until a consumer that really needs
-+	 * it asks, and that consumer's probe failure is then an honest, local
-+	 * one.
++	 * hi3798mv200-crg fails to probe with -22 -- which takes the whole
++	 * clock provider with it, so every consumer (PL011, eMMC, FEMAC) defers
++	 * and the board prints nothing past "clk: Disabling unused clocks".
++	 * Left non-critical it simply has no rate until a consumer that really
++	 * needs it asks, and that consumer's probe failure is then an honest,
++	 * local one.
 +	 */
 +	{ HI3798MV200_BPLL_CLK, "bpll", "clk_osc", 0, 0x8 },
 +	{ HI3798MV200_DPLL_CLK, "dpll", "clk_osc", CLK_IS_CRITICAL, 0x10 },
 +	{ HI3798MV200_VPLL_CLK, "vpll", "clk_osc", CLK_IS_CRITICAL, 0x20 },
 +	/*
 +	 * PLL10/PLL11, which the SDK calls hpll, belong to the HD channel's
-+	 * pixel clock above rather than to the generic PLL here: the generic one
-+	 * freezes the two post dividers and the reference divider at whatever
-+	 * the boot left in them and clears the fractional part when it prepares,
-+	 * so it can neither report 297 MHz nor ask for it.  The HPLL id stays
-+	 * published, unimplemented, like the other ids of this header that no
-+	 * driver of ours claims.
++	 * pixel clock above rather than to the generic PLL here: the generic
++	 * one freezes the two post dividers and the reference divider at
++	 * whatever the boot left in them and clears the fractional part when it
++	 * prepares, so it can neither report 297 MHz nor ask for it. The HPLL
++	 * id stays published, unimplemented, like the other ids of this header
++	 * that no driver of ours claims.
 +	 */
 +	{ HI3798MV200_EPLL_CLK, "epll", "clk_osc", CLK_IS_CRITICAL, 0x30 },
 +	{ HI3798MV200_QPLL_CLK, "qpll", "clk_osc", CLK_IS_CRITICAL, 0x38 },
