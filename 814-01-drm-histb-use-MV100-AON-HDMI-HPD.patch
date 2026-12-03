@@ -1,0 +1,74 @@
+--- a/drivers/gpu/drm/bridge/hi3798mv100-hdmi.c
++++ b/drivers/gpu/drm/bridge/hi3798mv100-hdmi.c
+@@ -22,6 +22,11 @@
+ 
+ #include "sii9134.h"
+ 
++#define HISTB_HDMI_HOTPLUG_ST_CFG	0x4020
++#define HISTB_HDMI_TX_AON_STATE		0x4028
++#define HISTB_HDMI_HPD_POLARITY		BIT(2)
++#define HISTB_HDMI_HPD_STATE		BIT(0)
++
+ struct hi3798mv100_hdmi_map {
+ 	void __iomem *base;
+ 	unsigned int max_offset;
+@@ -177,6 +182,17 @@ static void hi3798mv100_hdmi_reset_relea
+ 	usleep_range(10000, 12000);
+ }
+ 
++static bool hi3798mv100_hdmi_hpd(struct sii9134 *sii)
++{
++	struct hi3798mv100_hdmi_priv *priv =
++		container_of(sii, struct hi3798mv100_hdmi_priv, sii9134);
++	u32 cfg = readl(priv->base + HISTB_HDMI_HOTPLUG_ST_CFG);
++	u32 state = readl(priv->base + HISTB_HDMI_TX_AON_STATE);
++
++	return !!(state & HISTB_HDMI_HPD_STATE) !=
++	       !!(cfg & HISTB_HDMI_HPD_POLARITY);
++}
++
+ /* PHY ("Taiyan" PHY of hi3798mv100: 32-bit registers at base + 0x1800) */
+ #define PHY_OE_ADDR		0x0	/* reg 0x00 */
+ #define RG_TX_RSTB		0x01
+@@ -562,6 +578,8 @@ static int hi3798mv100_hdmi_probe(struct
+ 	priv->sii9134.dev = dev;
+ 	priv->sii9134.reset_hold = hi3798mv100_hdmi_reset_hold;
+ 	priv->sii9134.reset_release = hi3798mv100_hdmi_reset_release;
++	if (of_device_is_compatible(dev->of_node, "hisilicon,hi3798mv100-hdmi"))
++		priv->sii9134.hpd = hi3798mv100_hdmi_hpd;
+ 	/*
+ 	 * The PHY is the only part whose programming differs between the two
+ 	 * supported parts; the SiI9134 controller side is shared.
+--- a/drivers/gpu/drm/bridge/sii9134.c
++++ b/drivers/gpu/drm/bridge/sii9134.c
+@@ -674,8 +674,6 @@ static int sii9134_ddc_adapter_add(struc
+ 
+ 	adap->owner = THIS_MODULE;
+ 	adap->dev.parent = sii->dev;
+-	/* lets a connector node point ddc-i2c-bus back at this device */
+-	adap->dev.of_node = sii->dev->of_node;
+ 	adap->algo = &sii9134_ddc_algorithm;
+ 	strscpy(adap->name, "sii9134 DDC", sizeof(adap->name));
+ 	i2c_set_adapdata(adap, sii);
+@@ -698,6 +696,10 @@ static enum drm_connector_status sii9134
+ 	unsigned int val;
+ 	int ret;
+ 
++	if (sii->hpd)
++		return sii->hpd(sii) ? connector_status_connected :
++				      connector_status_disconnected;
++
+ 	ret = regmap_read(sii->map, TX_STAT_ADDR, &val);
+ 	if (ret)
+ 		return connector_status_unknown;
+--- a/drivers/gpu/drm/bridge/sii9134.h
++++ b/drivers/gpu/drm/bridge/sii9134.h
+@@ -100,6 +100,8 @@ struct sii9134 {
+ 	 */
+ 	void (*reset_hold)(struct sii9134 *sii);
+ 	void (*reset_release)(struct sii9134 *sii);
++	/* Optional wrapper HPD source; used when TPI HPD is not authoritative. */
++	bool (*hpd)(struct sii9134 *sii);
+ 
+ 	/* Required: the PHY programming of this integration. */
+ 	const struct sii9134_phy_ops *phy;

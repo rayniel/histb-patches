@@ -111,6 +111,10 @@
 810-01-ARM-dts-hisilicon-add-the-Hi3798-family-includes.patch
 810-02-ARM-dts-hisilicon-describe-the-Hi3798MV100-SoC.patch
 810-03-ARM-dts-hisilicon-add-the-Huawei-EC6108V9C-board.patch
+812-01-clocksource-histb-add-Hi3798MV100-local-timers.patch
+813-01-ARM-dts-histb-add-MV100-CPU-frequency.patch
+814-01-drm-histb-use-MV100-AON-HDMI-HPD.patch
+814-02-drm-histb-add-board-specific-HDMI-HPD-polarity.patch
 815-01-arm64-dts-hisilicon-include-the-split-cv200-clock-he.patch
 815-02-arm64-dts-hisilicon-describe-the-Hi3798MV200-SoC.patch
 815-03-arm64-dts-hisilicon-add-the-Henan-Guangdian-HC2910-b.patch

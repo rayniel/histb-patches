@@ -1,0 +1,92 @@
+--- a/Documentation/devicetree/bindings/timer/hisilicon,hi3716cv200-smp-timer.yaml
++++ b/Documentation/devicetree/bindings/timer/hisilicon,hi3716cv200-smp-timer.yaml
+@@ -4,16 +4,15 @@
+ $id: http://devicetree.org/schemas/timer/hisilicon,hi3716cv200-smp-timer.yaml#
+ $schema: http://devicetree.org/meta-schemas/core.yaml#
+ 
+-title: HiSilicon Hi3716CV200 per-CPU SP804 local timers
++title: HiSilicon HiSTB per-CPU SP804 local timers
+ 
+ maintainers:
+   - David Yang <mmyangfl@gmail.com>
+ 
+ description: |
+-  Hi3716CV200 has no usable Cortex-A9 local timer: neither the private timer and
+-  watchdog block nor the global timer in the A9 MPCore private region counts, so
+-  the per-CPU clock events come from dedicated SP804 channels -- cell 4 for the
+-  first CPU and cell 6 for the second, each with its own interrupt line.
++  HiSTB SoCs use dedicated SP804 channels for per-CPU clock events when the
++  Cortex-A9 private timer and global timer are unusable. The channels are
++  listed in CPU order, with one interrupt line per CPU.
+ 
+   These channels are separate from the arm,sp804 node that provides the
+   clocksource and the broadcast clock event, which remains the fallback for a
+@@ -21,7 +20,9 @@ description: |
+ 
+ properties:
+   compatible:
+-    const: hisilicon,hi3716cv200-smp-timer
++    enum:
++      - hisilicon,hi3716cv200-smp-timer
++      - hisilicon,hi3798mv100-smp-timer
+ 
+   reg:
+     minItems: 1
+--- a/arch/arm/boot/dts/hisilicon/hi3798mv100.dtsi
++++ b/arch/arm/boot/dts/hisilicon/hi3798mv100.dtsi
+@@ -315,6 +315,18 @@
+ 		status = "disabled";
+ 	};
+ 
++	smp_timer: timer@8a2a000 {
++		compatible = "hisilicon,hi3798mv100-smp-timer";
++		reg = <0x8a2a000 0x20>, <0x8a2a020 0x20>,
++		      <0x8a2b000 0x20>, <0x8a2b020 0x20>;
++		interrupts = <GIC_SPI 26 IRQ_TYPE_LEVEL_HIGH>,
++			     <GIC_SPI 59 IRQ_TYPE_LEVEL_HIGH>,
++			     <GIC_SPI 27 IRQ_TYPE_LEVEL_HIGH>,
++			     <GIC_SPI 60 IRQ_TYPE_LEVEL_HIGH>;
++		clocks = <&xtal24mhz>;
++		status = "disabled";
++	};
++
+ 	uart0: uart@8b00000 {
+ 		compatible = "arm,pl011", "arm,primecell";
+ 		reg = <0x8b00000 0x1000>;
+--- a/drivers/clocksource/Kconfig
++++ b/drivers/clocksource/Kconfig
+@@ -432,7 +432,7 @@ config HISTB_SMP_TIMER
+ 	select TIMER_OF if OF
+ 	help
+ 	  Say Y here to take the per-CPU clock events from one SP804 channel
+-	  per CPU, as the vendor code for Hi3716CV200 does. This part has no
++	  per CPU, as the vendor code for HiSTB SoCs does. These parts have no
+ 	  working Cortex-A9 private timer or global timer, so without these
+ 	  channels no CPU gets a one-shot clock event and hrtimers stay off.
+ 
+--- a/drivers/clocksource/timer-histb-smp.c
++++ b/drivers/clocksource/timer-histb-smp.c
+@@ -1,6 +1,6 @@
+ // SPDX-License-Identifier: GPL-2.0-or-later
+ /*
+- * HiSilicon Hi3716CV200 per-CPU SP804 local timers
++ * HiSilicon HiSTB per-CPU SP804 local timers
+  */
+ 
+ #define pr_fmt(fmt)	KBUILD_MODNAME ": " fmt
+@@ -45,7 +45,7 @@
+  * declares.
+  */
+ 
+-#define MAX_CPUS	2
++#define MAX_CPUS	4
+ 
+ struct histb_timer {
+ 	void __iomem			*base;
+@@ -233,3 +233,6 @@ static int __init histb_local_timer_init
+ 
+ TIMER_OF_DECLARE(histb_smp_timer, "hisilicon,hi3716cv200-smp-timer",
+ 		 histb_local_timer_init);
++TIMER_OF_DECLARE(histb_mv100_smp_timer,
++		 "hisilicon,hi3798mv100-smp-timer",
++		 histb_local_timer_init);
